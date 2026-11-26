@@ -28,34 +28,34 @@ modules. `require(runtime.CssReact.Frames).create()` returns
 one native PreRender callback batch, sharing a monotonic millisecond timestamp;
 idle contexts keep no listener. This platform boundary is separate from CSS
 animation clocks. The original Base UI scheduler and transition-status hook run
-through the [source data contract](../../tests/data-modules/README.md); Toast
+through the source data contract; Toast
 Root/Viewport rendering and performance remain unqualified.
 
-A [roblox-ts consumer example](../../examples/roblox-ts/README.md) now compiles
+A roblox-ts consumer example now compiles
 against declarations for the shared renderer and Coss components. It injects
 the same React runtime. Declaration coverage and package distribution remain
 incomplete.
 
-Host elements also accept [compiled inline styles](../../docs/inline-styles.md)
+Host elements also accept compiled inline styles
 through the same renderer in Luau and roblox-ts.
 
-The experimental [Progress parts](../../docs/progress.md) now share state,
+The experimental Progress parts now share state,
 formatting-provider and composition behavior across both languages. Their
 source-built Coss bar and label composition are in the Studio gallery; Coss
 Value's tabular-number styling and layout-size transitions remain gaps.
 
-[Checkbox Root and Indicator](../../docs/checkbox.md) now share checked/mixed
+Checkbox Root and Indicator now share checked/mixed
 state, cancellation and native button behavior across Luau and roblox-ts.
-An explicit [native control mapping](../../docs/native-controls.md#preserve-the-logical-tag)
+An explicit native control mapping
 keeps its logical span tag and CSS selectors independent of its GuiButton.
-The [static SVG asset path](../../docs/static-svg-assets.md) now renders the
+The static SVG asset path now renders the
 unchanged Coss wrapper in the gallery. Its source-built Label captions activate
-the existing Button binding through [explicit association metadata](../../docs/labels.md).
-The optional [CheckboxGroup bridge](../../docs/checkbox-groups.md) shares array
+the existing Button binding through explicit association metadata.
+The optional CheckboxGroup bridge shares array
 selection and parent cycles using the same native bindings. General SVG document
 styling and form/Field integration remain work.
 
-The experimental [source compiler example](../../examples/compiled-coss/README.md)
+The experimental source compiler example
 uses optional bridges: `Html` converts supported source props, `Variants`
 selects compiled CVA metadata, `Controls` connects class-free control parts
 to the existing native behavior bindings, and `Composition` merges props and
@@ -70,13 +70,13 @@ search. Given a package ModuleScript named `cssReactModule`, load it with
 `require(cssReactModule.Strings)`. It retains JavaScript UTF-16 positions over valid
 Unicode scalar strings using native Luau matching, without a string prototype,
 native UI objects or recurring work. See the
-[search contract and limits](../../tests/source-strings/README.md).
+search contract and limits.
 
 `Controls.Button` uses the native button primitive without adding visual classes.
 Register it with `Html.create(React, { button = controls.Button })` to handle a
 source button's props. Fragment-producing factories also receive the same
 application's `React.Fragment`. The renderer preserves leading, interleaved and
-trailing text in supported flex containers through [anonymous text items](../../docs/ordered-flex-text.md).
+trailing text in supported flex containers through anonymous text items.
 For intrinsic hosts and fragments, `Html.create` protects nested child collections
 with virtual React fragments and private collection copies. This prevents React
 Luau's stable-key assignment from turning collection metadata into extra text.
@@ -92,7 +92,7 @@ intrinsic elements use the existing `Html` boundary. Raw style objects can be
 merged for a supplied adapter, but `Html` still requires the existing compiled
 inline-style path for CSS rendering. These helpers create no native instances,
 listeners, wrappers or recurring work. See the
-[source example](../../examples/compiled-coss/README.md) for observed coverage.
+source example for observed coverage.
 
 This optional Luau package connects a React component to the CSS host. Supply your existing React module:
 
@@ -113,7 +113,7 @@ end
 
 `target` is an existing `GuiObject` whose content area the CSS host fills. React still owns that target and the surrounding app. The hook owns one CSS host and its generated descendants. It does not introduce per-element Roblox wrappers or a second layout system.
 
-The [portable Rojo model](../../README.md#use-in-a-roblox-project) mounts `Css` and `CssReact` beside each other beneath a consumer-owned folder. Keep those module names and sibling relationship when mapping source directly. `src/Runtime.luau` contains that peer-dependency import and its type reexports. React itself is supplied by the consumer, so hooks use the same instance as the application's renderer. No package-manager distribution has been published.
+The portable Rojo model mounts `Css` and `CssReact` beside each other beneath a consumer-owned folder. Keep those module names and sibling relationship when mapping source directly. `src/Runtime.luau` contains that peer-dependency import and its type reexports. React itself is supplied by the consumer, so hooks use the same instance as the application's renderer. No package-manager distribution has been published.
 
 ## Experimental CSS renderer
 
@@ -154,7 +154,7 @@ target.Parent = screen
 ```
 
 The caller owns this screen and target; destroy them after disposing the renderer.
-The [clipping contract](../../docs/clipping.md#surface-contract) describes
+The clipping contract describes
 context loss/recovery and native limits.
 
 `renderer.flushSync(callback)` flushes React updates through this renderer's
@@ -200,7 +200,7 @@ inline formatting still requires a provider. Unsupported props (including
 DOM callbacks) report an adapter requirement. Refs currently expose internal
 logical records and are not a supported public native-ref contract. Native
 control adapters, portals, Suspense, StrictMode/concurrency and Volt verification
-remain unfinished. See [renderer integration](../../docs/react-renderer.md).
+remain unfinished. See renderer integration.
 
 `bindTarget` takes a stable function `(GuiObject) -> (() -> ())?`. The renderer
 uses the existing native-target watcher after the logical node commits. The
@@ -222,7 +222,7 @@ Each element has a `key`, optional `props`, and an ordered `children` array. The
 
 Props match the CSS runtime's node inputs: `tag`, `id`, `className`, `attributes`, `states` and `text`. Each render describes the complete desired props. Removing a prop restores the node default, including clearing an old ID, attributes, states or text. Tags are logical selector metadata, not requests for native Roblox widget classes. The current renderer's layout/text limits still apply.
 
-`text` describes leading text. Optional `textAfter` maps a one-based element-child index to the following text sequence. Maps are copied and validated before writes; omitting an old map clears it. Supported flex formatting creates private anonymous text items without adding selectable/styleable logical children. Ordinary React children supply this metadata automatically. See [ordered flex text](../../docs/ordered-flex-text.md) for anchors, ownership and limits.
+`text` describes leading text. Optional `textAfter` maps a one-based element-child index to the following text sequence. Maps are copied and validated before writes; omitting an old map clears it. Supported flex formatting creates private anonymous text items without adding selectable/styleable logical children. Ordinary React children supply this metadata automatically. See ordered flex text for anchors, ownership and limits.
 
 Trees are snapshotted and validated in a layout effect before host writes. Render evaluation does not create native objects or mutate the host. Inputs must remain immutable during a render/commit. Keep `target`, `stylesheet` and `options` identities stable; changing any of them replaces the host. Use your application's normal memoization for options and compiled stylesheets.
 
@@ -298,7 +298,7 @@ host was removed and the normal Coss demo retained.
 This is a hook-level composition path. It still requires explicit ordering. An
 experimental reconciler renderer separately has bounded Studio evidence for automatic
 React-keyed ordering, hook state and isolated contexts alongside React Roblox;
-see [renderer integration](../../docs/react-renderer.md). The normal Coss demo
+see renderer integration. The normal Coss demo
 now uses that renderer. Public
 Provider/Element components, mixed inline content, general portals, full ref/event
 semantics, StrictMode effect replay and concurrent-update behavior remain
@@ -307,7 +307,7 @@ this hook API.
 
 ## Native targets
 
-The optional [Field adapter](../../docs/fields.md) combines the independent
+The optional Field adapter combines the independent
 native field model with the existing input and label bindings. It adds no
 native layout wrapper or second TextBox binding. Source-built Coss Field parts
 and the name-field Particle use the same adapter from Luau and roblox-ts.
@@ -354,7 +354,7 @@ bindings.useImageTarget(surfaceRef, "avatar-image", bindImage)
 
 `CssReact.watchImageTarget(host, sceneKey, bindImage)` is the standalone raw-key
 version. These adapters observe native targets; they do not own loading,
-fallback visibility or request handling. See [image loading](../../docs/image-loading.md)
+fallback visibility or request handling. See image loading
 and `examples/BindCssImage.luau` for the independent observer and its limits.
 
 ## Image content providers
@@ -388,7 +388,7 @@ For a passive CSS box, connect `images.resolve` to `imageContentSource`. For an
 `nil, nil` for each other's metadata; combine resolvers in a caller-owned
 callback if needed. A matching provider with an unknown asset reports an
 explicit failure. CSS owns the dimensions of non-replaced boxes. See
-[images](../../docs/images.md) for fitting, color, failure and lifecycle limits.
+images for fitting, color, failure and lifecycle limits.
 This is not a general SVG renderer or a Lucide prop implementation. Packs and
 their licensing stay with the application; the compiled Coss example includes
 three optional Lucide asset references.
@@ -412,7 +412,7 @@ break/return is not forced or qualified. A cursor snapshots existing entries
 at creation; mutations update live cursors, so cost depends on entry and cursor
 counts. Iterable constructors, JavaScript Symbols, prototype overrides,
 `thisArg` and arbitrary native value-datatype identity remain unqualified.
-See the [data module tests](../../tests/data-modules/README.md).
+See the data module tests.
 
 `require(CssReactModule.Records)` supplies ordinary own data properties to
 source-built modules without loading React. Records remain plain Lua tables
@@ -431,7 +431,7 @@ descriptors/prototypes and primitive string spreads remain unfinished. Unknown
 native tables fail rather than inventing insertion order. `values` supports dense
 values including undefined through the shared source-array representation.
 Raw native table mutation and `table.clone` do not maintain the metadata. See the
-[compiler contract](../react-compiler/README.md#own-record-properties).
+[compiler contract](https://github.com/3xjn/roblox-react-compiler#own-record-properties).
 
 `require(CssReactModule.Arrays)` keeps source array values in native numeric
 slots, with weak metadata for length and own presence. It reuses native
@@ -449,15 +449,15 @@ present indexes. Construction helpers are the compiler ABI. Unsupported native
 tables fail rather than guessing their missing length/presence. Source arrays
 crossing modules need the same provider instance. Function rest declarations/
 bindings, prototypes, named properties and broader coercion remain
-unfinished. See [source array coverage](../react-compiler/README.md#source-arrays)
-and the [native contracts](../../tests/data-modules/README.md).
+unfinished. See [source array coverage](https://github.com/3xjn/roblox-react-compiler#source-arrays)
+and the native contracts.
 
 The same provider transports function arguments with explicit counts. Rest
 expressions create fresh tracked arrays when observed; forwarding-only functions
 can pass native varargs directly. Calls expand tracked packets with their logical
 length, including trailing nils. Optional calls defer argument effects. Generic
 callback/result relationships stay checked at the native boundary. These helpers
-add no background work. See [function arguments](../react-compiler/README.md#function-arguments)
+add no background work. See [function arguments](https://github.com/3xjn/roblox-react-compiler#function-arguments)
 for supported forms and receiver/overload limitations.
 
 `require(CssReactModule.SourceType)` provides the shared JavaScript `typeOf`
@@ -467,7 +467,7 @@ as `object`, including the canonical data-null marker. Symbol and bigint
 representations remain unfinished.
 `Records.keyString` exposes the existing bounded string/safe-integer key
 formatter. Neither helper adds services, instances, listeners or recurring work.
-See the [compiler boundaries](../react-compiler/README.md#native-value-boundaries).
+See the [compiler boundaries](https://github.com/3xjn/roblox-react-compiler#native-value-boundaries).
 
 `require(CssReactModule.Nulls)` supplies the data compiler's canonical null value
 and checked nullish operations. It is distinct from nil, immutable, and shared
@@ -476,7 +476,7 @@ opaque `Null` type. Arrays and Records use the same instance for predicates,
 joins and nullable spreads. The helpers add no background work; a lazy nullish
 fallback may allocate its source callback. This is a bounded data contract,
 separate from rendered React children, coercion and JSON serialization. See
-[source null](../react-compiler/README.md#source-null) for supported operations
+[source null](https://github.com/3xjn/roblox-react-compiler#source-null) for supported operations
 and diagnostics.
 
 `require(CssReactModule.FunctionValues)` keeps function names/display names as
@@ -486,7 +486,7 @@ native varargs directly, retaining trailing nil arguments and return values.
 It adds no instances, services, listeners, recurring tasks or frame scans. Use
 the compiler's explicit `functions` binding; callable tables, prototypes and
 general function properties remain outside this contract. See
-[source function boundaries](../react-compiler/README.md#functions-and-source-owned-types).
+[source function boundaries](https://github.com/3xjn/roblox-react-compiler#functions-and-source-owned-types).
 
 `CssReact.createTree(host)` creates the same keyed controller for a host owned exclusively by it. Call `controller.commit(elements)`, then `controller.destroy()` when finished. No React dependency is required for this entry point.
 

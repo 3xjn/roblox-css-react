@@ -1,6 +1,6 @@
 import type React from '@rbxts/react';
 import type { Component } from './Html';
-import type { ImageData, ImageProvider, ImageProviderInputs } from '../../css-runtime/types/consumer';
+import type { ImageData, ImageProvider, ImageProviderInputs } from '@3xjn/roblox-css';
 
 export interface Options {
   readonly name: string;

@@ -5,13 +5,17 @@ local Timers = {}
 export type Context = {
 	setTimeout: (() -> (), number) -> number,
 	clearTimeout: (number) -> (),
+	setInterval: ((...any) -> (), number, ...any) -> number,
+	clearInterval: (number) -> (),
 	now: () -> number,
 	destroy: () -> (),
 }
 function Timers.create(): Context
 	local nextId, closed = 0, false
 	local pending: { [number]: thread } = {}
-	local function clearTimeout(id: number)
+	local intervals: { [number]: boolean } = {}
+	local function clearTimer(id: number)
+		intervals[id] = nil
 		local scheduled = pending[id]
 		pending[id] = nil
 		if scheduled then
@@ -36,7 +40,34 @@ function Timers.create(): Context
 			end)
 			return id
 		end,
-		clearTimeout = clearTimeout,
+		clearTimeout = clearTimer,
+		setInterval = function(callback: (...any) -> (), milliseconds: number, ...: any): number
+			assert(not closed, "Timer context is destroyed")
+			assert(milliseconds == milliseconds and math.abs(milliseconds) < math.huge, "Timer delay must be finite")
+			assert(nextId < 9007199254740991, "Timer handle range exhausted")
+			nextId += 1
+			local id = nextId
+			local delaySeconds = math.max(0, milliseconds) / 1000
+			local argc = select("#", ...)
+			local args = table.pack(...)
+			intervals[id] = true
+			local function scheduleNext()
+				if closed or not intervals[id] then
+					return
+				end
+				pending[id] = task.delay(delaySeconds, function()
+					if closed or not intervals[id] then
+						return
+					end
+					pending[id] = nil
+					scheduleNext()
+					callback(table.unpack(args, 1, argc))
+				end)
+			end
+			scheduleNext()
+			return id
+		end,
+		clearInterval = clearTimer,
 		now = function(): number
 			return DateTime.now().UnixTimestampMillis
 		end,
@@ -46,8 +77,9 @@ function Timers.create(): Context
 			end
 			closed = true
 			for id in pending do
-				clearTimeout(id)
+				clearTimer(id)
 			end
+			table.clear(intervals)
 		end,
 	}
 end

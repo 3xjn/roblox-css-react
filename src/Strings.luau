@@ -77,4 +77,70 @@ function Strings.endsWith(value: string, search: string, untilPosition: number?)
 	return exact and start >= 1 and value:sub(start, finish - 1) == search
 end
 
+function Strings.slice(value: string, start: number?, finish: number?): string
+	local size = length(value)
+	local function clampIndex(raw: number?, fallback: number): number
+		if raw == nil then
+			return fallback
+		end
+		assert(type(raw) == "number", "String slice index requires a number")
+		if raw ~= raw then
+			return 0
+		end
+		local truncated = if raw < 0 then math.ceil(raw) else math.floor(raw)
+		if truncated < 0 then
+			return math.max(size + truncated, 0)
+		end
+		return math.min(truncated, size)
+	end
+	local fromUnit = clampIndex(start, 0)
+	local toUnit = clampIndex(finish, size)
+	if toUnit <= fromUnit then
+		return ""
+	end
+	local startByte, startExact = boundary(value, fromUnit, size)
+	local endByte, endExact = boundary(value, toUnit, size)
+	assert(startExact and endExact, "String slice cannot split a surrogate pair")
+	return value:sub(startByte, endByte - 1)
+end
+
+function Strings.charCodeAt(value: string, index: number?): number
+	local size = length(value)
+	local pos = 0
+	if index ~= nil then
+		assert(type(index) == "number", "String charCodeAt index requires a number")
+		if index ~= index then
+			pos = 0
+		elseif index == math.huge or index == -math.huge then
+			return 0 / 0
+		else
+			pos = if index < 0 then math.ceil(index) else math.floor(index)
+		end
+	end
+	if pos < 0 or pos >= size then
+		return 0 / 0
+	end
+	if size == #value then
+		return string.byte(value, pos + 1)
+	end
+	local units = 0
+	for _, code in utf8.codes(value) do
+		if code <= 0xFFFF then
+			if units == pos then
+				return code
+			end
+			units += 1
+		else
+			local cp = code - 0x10000
+			if units == pos then
+				return 0xD800 + bit32.rshift(cp, 10)
+			elseif units + 1 == pos then
+				return 0xDC00 + bit32.band(cp, 0x3FF)
+			end
+			units += 2
+		end
+	end
+	return 0 / 0
+end
+
 return table.freeze(Strings)

@@ -142,6 +142,21 @@ function FunctionValues.reference(owner: any, read: (any) -> any, mode: string, 
 	return { owner = owner, value = read(owner), mode = mode }
 end
 
+function FunctionValues.continueReference(reference: any, read: (any) -> any, mode: string, optionalOwner: boolean): any
+	if reference == nil then
+		return nil
+	end
+	local owner = reference.value
+	if optionalOwner and Nulls.isNullish(owner) then
+		return nil
+	end
+	return { owner = owner, value = read(owner), mode = mode }
+end
+
+function FunctionValues.referenceValue(reference: any): any
+	return if reference == nil then nil else reference.value
+end
+
 local function invokeReference(
 	reference: any,
 	arguments: () -> any,
@@ -192,5 +207,23 @@ function FunctionValues.invokeChecked(
 	count: number?
 ): any
 	return invokeReference(reference, arguments, optionalCallee, count, true)
+end
+function FunctionValues.callReference(
+	reference: any,
+	arguments: () -> any,
+	optionalCallee: boolean,
+	count: number?
+): any
+	if reference == nil then
+		return nil
+	end
+	if optionalCallee and Nulls.isNullish(reference.value) then
+		return nil
+	end
+	return { owner = nil, value = invokeReference(reference, arguments, optionalCallee, count, false), mode = "free" }
+end
+function FunctionValues.callWithThis(callback: any, receiver: any, args: any): any
+	local ref = { owner = receiver, value = callback, mode = "method" }
+	return invokeReference(ref, function() return args end, false, nil, false)
 end
 return FunctionValues

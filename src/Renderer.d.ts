@@ -6,7 +6,7 @@ import type {
   Stylesheet,
   ComputedStyle,
   BoxGeometry,
-} from '../../css-runtime/types/consumer';
+} from '@3xjn/roblox-css';
 
 export interface Root {
   readonly render: (element: React.ReactNode) => void;

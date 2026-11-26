@@ -9,6 +9,8 @@ local Collections = require(script.Parent.SourceCollections)
 local SourceIntersection = require(script.Parent.SourceIntersection)
 local SourceJson = require(script.Parent.SourceJson)
 local SourcePromise = require(script.Parent.SourcePromise)
+local SourceJobs = require(script.Parent.SourceJobs)
+local SourceOperations = require(script.Parent.SourceOperations)
 local SourceErrors = require(script.Parent.SourceErrors)
 local SourceWeakRef = require(script.Parent.SourceWeakRef)
 local SourceURL = require(script.Parent.SourceURL)
@@ -112,14 +114,18 @@ local Event = setmetatable({ new = eventConstructor }, {
 function SourceCapabilities.create(options: Options?): Options
 	local supplied = options or {}
 	local intersection = SourceIntersection.create()
-	local promises = SourcePromise.create()
+	local jobs = SourceJobs.create()
+	local ops = table.clone(SourceOperations) :: any
+	local errors = SourceErrors.create(ops)
+	local urls = SourceURL.create(ops)
+	local promises = SourcePromise.create(ops, jobs)
 	local weakRefs = SourceWeakRef.create()
 	local globals: Options = {
-		Error = SourceErrors.Error,
-		TypeError = SourceErrors.TypeError,
-		RangeError = SourceErrors.RangeError,
+		Error = errors.Error,
+		TypeError = errors.TypeError,
+		RangeError = errors.RangeError,
 		WeakRef = weakRefs.WeakRef,
-		URL = SourceURL.URL,
+		URL = urls.URL,
 		Event = Event,
 		Map = Collections.Map,
 		Set = Collections.Set,
@@ -165,6 +171,9 @@ function SourceCapabilities.create(options: Options?): Options
 	owners[globals] = function()
 		intersection.destroy()
 		promises.destroy()
+		jobs.destroy()
+		urls.destroy()
+		errors.destroy()
 		weakRefs.destroy()
 	end
 	return table.freeze(globals)

@@ -50,6 +50,7 @@ export interface Provider {
    * receiver ABI metadata before invoking an opaque source value. */
   readonly invokeChecked: <Receiver>(reference: Reference<Receiver, unknown> | undefined,
     args: () => readonly unknown[], optionalCallee: boolean, count?: number) => unknown;
+  readonly callWithThis: <F extends AnyCallable>(callback: F, receiver: unknown, args: readonly unknown[]) => ReturnType<F>;
 }
 export declare const named: Provider['named'];
 export declare const readMethod: Provider['readMethod'];

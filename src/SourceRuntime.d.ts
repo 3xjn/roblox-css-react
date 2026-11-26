@@ -29,6 +29,13 @@ import type * as SourceObjects from './SourceObjects';
 import type * as DomElements from './DomElements';
 import type * as SourceOperations from './SourceOperations';
 import type * as SourceRegExp from './SourceRegExp';
+import type * as SourceDOMRect from './SourceDOMRect';
+import type * as SourceDate from './SourceDate';
+import type * as SourceUri from './SourceUri';
+import type * as SourceNumbers from './SourceNumbers';
+import type * as SourceClassChecks from './SourceClassChecks';
+import type * as SourceProperties from './SourceProperties';
+import type * as SourceWeakRef from './SourceWeakRef';
 import type BrowserReact = require('./BrowserReact');
 export type SourceReact = Omit<typeof React,Extract<'forwardRef'|'memo'|'createElement'|'cloneElement'|'isValidElement'|'createRef'|'createContext'|'useContext'|'useRef'|'version',keyof typeof React>> & {
   /** Finite source data protocol; reconciliation remains owned by ReactLua. */
@@ -46,7 +53,7 @@ export type SourceReact = Omit<typeof React,Extract<'forwardRef'|'memo'|'createE
   readonly useInsertionEffect?: typeof React.useLayoutEffect;
   readonly useSyncExternalStore?:<T>(subscribe:(callback:()=>void)=>()=>void,getSnapshot:()=>T,getServerSnapshot?:()=>T)=>T;
 };
-export type ReactNamespace = SourceReact & {readonly '*':SourceReact;readonly default:SourceReact};
+export type ReactNamespace = SourceReact & {readonly '*':ReactNamespace;readonly default:ReactNamespace};
 export type DocumentValue=SourceDocument.DocumentValue;
 export type WindowValue=SourceDocument.WindowValue;
 
@@ -76,10 +83,20 @@ export interface ValueGlobals extends Values.Globals {
     readonly debug:(...values:unknown[])=>void; readonly warn:(...values:unknown[])=>void; readonly error:(...values:unknown[])=>void};
   readonly performance:{readonly now:()=>number};
   readonly Node:typeof DomClasses.Node;
+  readonly NodeFilter:unknown;
   readonly Element:typeof DomClasses.Element;
   readonly HTMLElement:typeof DomClasses.HTMLElement;
+  readonly Text:typeof DomClasses.Text;
+  readonly HTMLTextAreaElement:typeof DomClasses.HTMLTextAreaElement;
+  readonly HTMLFormElement:typeof DomClasses.HTMLFormElement;
+  readonly HTMLBRElement:typeof DomClasses.HTMLBRElement;
   readonly Document:typeof DomClasses.Document;
   readonly ShadowRoot:typeof DomClasses.ShadowRoot;
+  readonly DOMRect:SourceDOMRect.DOMRectConstructor;
+  readonly DOMRectReadOnly:SourceDOMRect.DOMRectReadOnlyConstructor;
+  readonly encodeURIComponent:SourceUri.Methods['encodeURIComponent'];
+  readonly decodeURIComponent:SourceUri.Methods['decodeURIComponent'];
+  readonly cookieStore:unknown;
   readonly window:WindowValue|undefined;
   readonly document:DocumentValue|undefined;
   readonly navigator:unknown;
@@ -88,7 +105,7 @@ export interface ValueGlobals extends Values.Globals {
   /** Absent by default. Hosts may supply an actual capability through Options.globals. */
   readonly IntersectionObserver?:unknown;
   /** Optional host capability. Absent by default; source can feature-detect it. */
-  readonly WeakRef?:unknown;
+  readonly WeakRef:SourceWeakRef.Constructor;
   readonly getComputedStyle:typeof DomElements.computedStyle;
   readonly RegExp:typeof SourceRegExp.Constructor;
   readonly Intl:unknown;
@@ -96,7 +113,7 @@ export interface ValueGlobals extends Values.Globals {
   readonly PointerEvent:unknown;
   readonly queueMicrotask:(callback:()=>void)=>void;
 }
-export type Browser=Pick<Timers.Context,'setTimeout'|'clearTimeout'> & Pick<Frames.Context,'requestAnimationFrame'|'cancelAnimationFrame'> & ValueGlobals & {
+export type Browser=Pick<Timers.Context,'setTimeout'|'clearTimeout'|'setInterval'|'clearInterval'> & Pick<Frames.Context,'requestAnimationFrame'|'cancelAnimationFrame'> & ValueGlobals & {
   readonly queueMicrotask:(callback:()=>void)=>void;
   readonly [name:string]:unknown;
 };
@@ -115,7 +132,7 @@ export interface JsxRuntime {
  readonly jsxs:JsxRuntime['jsx']; readonly jsxDEV:JsxRuntime['jsx']; readonly Fragment:typeof React.Fragment;
 }
 export type NumericConstant = number;
-export interface Clock {readonly now:()=>number}
+export type Clock = SourceDate.Constructor;
 export interface Environment {readonly env:{readonly NODE_ENV:'production'|'development'}}
 /** Bounded ordinary data operations. Other Object APIs need native bindings. */
 export interface Objects extends SourceObjects.Provider {}
@@ -150,6 +167,12 @@ export interface Context {
     readonly nulls:Nulls.Provider;
     readonly functions:Functions.Provider;
     readonly sourceOperations:SourceOperations.Provider;
+    readonly sourceStrings:Strings.Methods;
+    readonly numberStrings:SourceNumbers.Provider;
+    readonly classChecks:SourceClassChecks.Provider;
+    readonly hasProperty:SourceProperties.Has;
+    readonly propertyValues:SourceProperties.Provider;
+    readonly readProperty:SourceProperties.Get;
     readonly propertyHas:Has;
     readonly Infinity:number;
     readonly enumerateKeys:Records.Provider['enumerate'];
@@ -159,7 +182,7 @@ export interface Context {
   };
   readonly bindings:{
     readonly 'react-dom':ReactDOM & {readonly '*':ReactDOM;readonly default:ReactDOM};
-    readonly react:SourceReact & {readonly '*':SourceReact;readonly default:SourceReact};
+    readonly react:ReactNamespace;
     readonly 'react/jsx-runtime':ProductionJsxRuntime;
     readonly 'react/jsx-dev-runtime':DevelopmentJsxRuntime;
   };

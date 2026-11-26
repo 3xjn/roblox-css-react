@@ -1,4 +1,4 @@
-import type { InlineStyle, PropertyMetadata } from '../../css-runtime/types/consumer';
+import type { InlineStyle, PropertyMetadata } from '@3xjn/roblox-css';
 export interface Style {
   readonly kind: 'style-object';
   readonly entries: readonly { readonly name: string; readonly declaration?: InlineStyle['declarations'][number] }[];

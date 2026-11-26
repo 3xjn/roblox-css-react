@@ -7,8 +7,10 @@ local Records = require(script.Parent.Records)
 local Functions = require(script.Parent.FunctionValues)
 local Symbols = require(script.Parent.SourceSymbols)
 local Nulls = require(script.Parent.Nulls)
+local Numbers = require(script.Parent.SourceNumbers)
+local Properties = require(script.Parent.Properties)
 local DomClasses = {}
-export type Kind = "node" | "element" | "html" | "document" | "fragment" | "shadow"
+export type Kind = "node" | "element" | "html" | "textarea" | "form" | "br" | "text" | "document" | "fragment" | "shadow"
 local identities: { [any]: Kind } = setmetatable({}, { __mode = "k" }) :: any
 local prototypes: { [string]: any } = {}
 export type Implementation = { read: (any, string) -> any, contains: (any, any) -> boolean }
@@ -36,11 +38,15 @@ end
 local function kindOf(value: any): Kind?
 	return if type(value) == "table" then identities[value] else nil
 end
+local function isHtmlKind(actual: Kind?): boolean
+	return actual == "html" or actual == "textarea" or actual == "form" or actual == "br"
+end
 local function member(value: any, kind: string, native: boolean): boolean
 	if native and nativeElement(value) then return kind == "node" or kind == "element" or kind == "html" end
 	local actual = kindOf(value)
 	if kind == "node" then return actual ~= nil end
-	if kind == "element" then return actual == "element" or actual == "html" end
+	if kind == "element" then return actual == "element" or isHtmlKind(actual) end
+	if kind == "html" then return isHtmlKind(actual) end
 	if kind == "fragment" then return actual == "fragment" or actual == "shadow" end
 	return actual == kind
 end
@@ -54,7 +60,7 @@ function DomClasses.register<T>(value: T, kind: Kind): T
 	assert(type(value) == "table", "DOM identities require a renderer-owned proxy")
 	local implementation = implementations[kind]
 	local nodeType: any = if implementation then implementation.read(value, "nodeType") else (value :: any).nodeType
-	local expected = if kind == "html" or kind == "element" then 1 elseif kind == "document" then 9
+	local expected = if kind == "element" or isHtmlKind(kind) then 1 elseif kind == "text" then 3 elseif kind == "document" then 9
 		elseif kind == "fragment" or kind == "shadow" then 11 else nodeType
 	assert(type(nodeType) == "number" and nodeType % 1 == 0 and nodeType >= 1 and nodeType <= 12 and nodeType == expected,
 		"DOM class registration disagrees with the native node kind")
@@ -126,6 +132,80 @@ end
 DomClasses.Node = constructor("Node", "node", nil)
 DomClasses.Element = constructor("Element", "element", DomClasses.Node)
 DomClasses.HTMLElement = constructor("HTMLElement", "html", DomClasses.Element)
+DomClasses.HTMLTextAreaElement = constructor("HTMLTextAreaElement", "textarea", DomClasses.HTMLElement)
+DomClasses.HTMLFormElement = constructor("HTMLFormElement", "form", DomClasses.HTMLElement)
+DomClasses.HTMLBRElement = constructor("HTMLBRElement", "br", DomClasses.HTMLElement)
+local function utf16Length(text: string): number
+	local count = utf8.len(text)
+	if count == nil or count == #text then
+		return #text
+	end
+	local units = 0
+	for _, code in utf8.codes(text) do
+		units += if code > 0xFFFF then 2 else 1
+	end
+	return units
+end
+local function coerceTextData(value: any, treatNullishAsEmpty: boolean): string
+	if value == nil then
+		return if treatNullishAsEmpty then "" else "undefined"
+	elseif Nulls.isNull(value) then
+		return if treatNullishAsEmpty then "" else "null"
+	elseif type(value) == "string" then
+		return value
+	elseif type(value) == "number" then
+		return Numbers.toString(value)
+	elseif type(value) == "boolean" then
+		return tostring(value)
+	end
+	return tostring(value)
+end
+local textKeys: { [string]: boolean } = {
+	nodeType = true, nodeName = true, data = true, nodeValue = true,
+	textContent = true, length = true, wholeText = true, splitText = true,
+}
+local function createTextNode(initial: any?): any
+	local backing = {
+		data = if initial == nil then "" else coerceTextData(initial, false),
+	}
+	local function splitText(_offset: any): never
+		error("Tree dependent splitText is unsupported", 2)
+	end
+	local node: any = setmetatable({}, {
+		__has = function(_self: any, key: any): boolean
+			return type(key) == "string" and textKeys[key] == true
+		end,
+		__index = function(_self: any, key: any): any
+			if key == "nodeType" then return 3 end
+			if key == "nodeName" then return "#text" end
+			if key == "data" or key == "nodeValue" or key == "textContent" or key == "wholeText" then
+				return backing.data
+			end
+			if key == "length" then return utf16Length(backing.data) end
+			if key == "splitText" then return splitText end
+			return nil
+		end,
+		__newindex = function(_self: any, key: any, value: any)
+			if key == "data" then
+				backing.data = coerceTextData(value, false)
+			elseif key == "nodeValue" or key == "textContent" then
+				backing.data = coerceTextData(value, true)
+			elseif key == "nodeType" or key == "nodeName" or key == "length" or key == "wholeText" then
+				error("Cannot assign to read-only Text property " .. tostring(key), 2)
+			else
+				error("Unsupported Text property write: " .. tostring(key), 2)
+			end
+		end,
+	})
+	Properties.register(node, function(key: any): boolean
+		return type(key) == "string" and textKeys[key] == true
+	end)
+	return DomClasses.register(node, "text")
+end
+DomClasses.Text = constructor("Text", "text", DomClasses.Node)
+state(DomClasses.Text).nativeNew = function(initial: any?): any
+	return createTextNode(initial)
+end
 local DocumentFragment = constructor("DocumentFragment", "fragment", DomClasses.Node)
 DomClasses.ShadowRoot = constructor("ShadowRoot", "shadow", DocumentFragment)
 DomClasses.Document = constructor("Document", "document", DomClasses.Node)

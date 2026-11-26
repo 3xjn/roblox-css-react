@@ -1,4 +1,4 @@
-import type { PlaybackHandle } from '../../css-runtime/types/consumer';
+import type { PlaybackHandle } from '@3xjn/roblox-css';
 import type { TargetContext } from './Renderer';
 import type { Target as AttributeTarget } from './AttributeObservers';
 import type {Provider as Operations} from './SourceOperations';

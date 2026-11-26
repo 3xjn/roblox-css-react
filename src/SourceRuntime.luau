@@ -32,6 +32,13 @@ local DomClasses = require(script.Parent.DomClasses)
 local SourceDocument = require(script.Parent.SourceDocument)
 local Operations = require(script.Parent.SourceOperations)
 local Regex = require(script.Parent.SourceRegExp)
+local SourceDOMRect = require(script.Parent.SourceDOMRect)
+local SourceUri = require(script.Parent.SourceUri)
+local SourceDate = require(script.Parent.SourceDate)
+local SourceNumbers = require(script.Parent.SourceNumbers)
+local SourceClassChecks = require(script.Parent.SourceClassChecks)
+local SourceProperties = require(script.Parent.SourceProperties)
+local SourceWeakRef = require(script.Parent.SourceWeakRef)
 
 local SourceRuntime = {}
 local sourceRefs: { [any]: boolean } = setmetatable({}, { __mode = "k" })
@@ -178,6 +185,7 @@ function SourceRuntime.create(react: React, options: Options?)
 	end
 	local urlRealm = SourceURL.create(sourceOperations)
 	local promiseRealm = SourcePromise.create(sourceOperations, jobs)
+	local weakRefRealm = SourceWeakRef.create()
 	local asyncRealm = SourceAsync.create(sourceOperations, promiseRealm)
 	sourceOperations.asyncFunctionValue, sourceOperations.awaitValue = asyncRealm.asyncFunctionValue, asyncRealm.awaitValue
 	local abortRealm = Abort.createSource(sourceOperations, function(): any
@@ -291,6 +299,14 @@ function SourceRuntime.create(react: React, options: Options?)
 				timers.clearTimeout(id)
 			end
 		end,
+		setInterval = function(callback: (...any) -> (), milliseconds: number, ...: any): number
+			return timer().setInterval(callback, milliseconds, ...)
+		end,
+		clearInterval = function(id: number)
+			if timers then
+				timers.clearInterval(id)
+			end
+		end,
 		requestAnimationFrame = function(callback: Frames.Callback): number
 			return frame().requestAnimationFrame(callback)
 		end,
@@ -307,7 +323,14 @@ function SourceRuntime.create(react: React, options: Options?)
 	browser.RegExp = Regex.Constructor
 	browser.Node, browser.Element = DomClasses.Node, DomClasses.Element
 	browser.HTMLElement, browser.ShadowRoot = DomClasses.HTMLElement, DomClasses.ShadowRoot
+	browser.Text = DomClasses.Text
+	browser.HTMLTextAreaElement = DomClasses.HTMLTextAreaElement
+	browser.HTMLFormElement = DomClasses.HTMLFormElement
+	browser.HTMLBRElement = DomClasses.HTMLBRElement
 	browser.Document = DomClasses.Document
+	browser.DOMRect, browser.DOMRectReadOnly = SourceDOMRect.DOMRect, SourceDOMRect.DOMRectReadOnly
+	browser.encodeURIComponent, browser.decodeURIComponent = SourceUri.encodeURIComponent, SourceUri.decodeURIComponent
+	browser.WeakRef = weakRefRealm.WeakRef
 	browser.getComputedStyle = DomElements.computedStyle
 	browser.performance = table.freeze({ now = function(): number return os.clock() * 1000 end })
 	browser.console = table.freeze({ log = print, info = print, debug = print, warn = warn, error = warn })
@@ -384,13 +407,11 @@ function SourceRuntime.create(react: React, options: Options?)
 		globalThis = browser,
 		setTimeout = browser.setTimeout,
 		clearTimeout = browser.clearTimeout,
+		setInterval = browser.setInterval,
+		clearInterval = browser.clearInterval,
 		requestAnimationFrame = browser.requestAnimationFrame,
 		cancelAnimationFrame = browser.cancelAnimationFrame,
-		Date = table.freeze({
-			now = function(): number
-				return DateTime.now().UnixTimestampMillis
-			end,
-		}),
+		Date = SourceDate.Date,
 		process = table.freeze({
 			env = table.freeze({ NODE_ENV = if settings.development then "development" else "production" }),
 		}),
@@ -401,6 +422,12 @@ function SourceRuntime.create(react: React, options: Options?)
 		nulls = Nulls,
 		functions = Functions,
 		sourceOperations = sourceOperations,
+		sourceStrings = Strings,
+		numberStrings = SourceNumbers,
+		classChecks = SourceClassChecks,
+		hasProperty = SourceProperties.has,
+		propertyValues = SourceProperties,
+		readProperty = SourceProperties.get,
 		propertyHas = Properties.has,
 		enumerateKeys = Records.enumerate,
 		keyString = Records.keyString,
@@ -569,7 +596,7 @@ function SourceRuntime.create(react: React, options: Options?)
 			end
 			closed = true
 			local callbacks: { () -> () } = {
-				reactBridge.destroy, asyncRealm.destroy, promiseRealm.destroy, jobs.destroy,
+				reactBridge.destroy, asyncRealm.destroy, promiseRealm.destroy, weakRefRealm.destroy, jobs.destroy,
 				abortRealm.destroy, urlRealm.destroy, errorRealm.destroy,
 				function() cleanupAll(namespaceReleases) end,
 				releaseReactOperations, releaseDomOperations, releaseJsxOperations, releaseJsxDevOperations,

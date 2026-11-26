@@ -1,26 +1,32 @@
 --!strict
 -- ECMAScript URI encoding over Luau's scalar UTF-8 strings.
-local Errors = require(script.Parent.SourceErrors)
 local Nulls = require(script.Parent.Nulls)
 local Numbers = require(script.Parent.SourceNumbers)
 local SourceUri = {}
 
 local uriKinds: { [any]: boolean } = setmetatable({}, { __mode = "k" }) :: any
-local function uriError(message: string): never
-	local value = Errors.Error(message)
-	value.name = "URIError"
+local function createUriError(message: any?): any
+	local text = if message == nil then "" else tostring(message)
+	local value = setmetatable({
+		name = "URIError",
+		message = text,
+		stack = debug.traceback(text, 3),
+	}, {
+		__tostring = function(self: any)
+			return if self.message == "" then self.name else self.name .. ": " .. self.message
+		end,
+	})
 	uriKinds[value] = true
-	error(value, 3)
+	return value
+end
+local function uriError(message: string): never
+	error(createUriError(message), 3)
 end
 
 local URIError: any
 URIError = table.freeze(setmetatable({
 	new = function(message: any?): any
-		local text = if message == nil then "" else tostring(message)
-		local value = Errors.Error(text)
-		value.name = "URIError"
-		uriKinds[value] = true
-		return value
+		return createUriError(message)
 	end,
 	instanceof = function(value: any): boolean
 		return uriKinds[value] == true

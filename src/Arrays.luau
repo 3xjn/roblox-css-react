@@ -246,6 +246,21 @@ function Arrays.values(value: any): any
 		end,
 	}
 end
+function Arrays.entries(value: any): any
+	state(value)
+	local owner, cursor = value, 0
+	return {
+		next = function(): { done: boolean, value: any? }
+			if owner and cursor < state(owner).length then
+				local index = cursor
+				cursor += 1
+				return { done = false, value = Arrays.adopt({ index, rawget(owner, cursor) }, 2) }
+			end
+			owner = nil
+			return { done = true }
+		end,
+	}
+end
 function Arrays.has(value: any, index: number): boolean
 	return state(value).present[index + 1] == true
 end
@@ -379,6 +394,27 @@ function Arrays.concat(value: any, ...: any): any
 	for index = 1, select("#", ...) do append((select(index, ...))) end
 	return result
 end
+function Arrays.concatItems(value: any, items: any): any
+	local result = Arrays.adopt({}, 0)
+	local function append(item: any)
+		if Arrays.owns(item) then
+			local source, target = state(item), state(result)
+			local offset = target.length
+			target.length = size(offset + source.length)
+			for index = 1, source.length do
+				if source.present[index] then
+					rawset(result, offset + index, rawget(item, index))
+					target.present[offset + index] = true
+				end
+			end
+		else Arrays.push(result, item) end
+	end
+	state(value)
+	local list = state(items)
+	append(value)
+	for index = 1, list.length do append(rawget(items, index)) end
+	return result
+end
 local function reduce(value: any, callback: any, right: boolean, ...: any): any
 	local data = state(value)
 	assert(type(callback) == "function", "Array reduce requires a callback")
@@ -417,14 +453,17 @@ function Arrays.flatMap(value: any, callback: any): any
 end
 function Arrays.reverse(value: any): any
 	local data = state(value)
-	writable(value)
 	for lower = 1, math.floor(data.length / 2) do
 		local upper = data.length - lower + 1
-		local item, present = rawget(value, lower), data.present[lower]
-		rawset(value, lower, rawget(value, upper))
-		data.present[lower] = data.present[upper]
-		rawset(value, upper, item)
-		data.present[upper] = present
+		local lowerPresent, upperPresent = data.present[lower], data.present[upper]
+		if lowerPresent or upperPresent then
+			writable(value)
+			local item = rawget(value, lower)
+			rawset(value, lower, rawget(value, upper))
+			data.present[lower] = upperPresent
+			rawset(value, upper, item)
+			data.present[upper] = lowerPresent
+		end
 	end
 	return value
 end
