@@ -94,7 +94,7 @@ declare namespace BrowserReact {
   type FormEvent<T = unknown> = BrowserEvent;
   type ChangeEvent<T = unknown> = BrowserEvent;
   type KeyboardEvent<T = unknown> = BrowserEvent;
-  type MouseEvent<T = unknown, E = unknown> = BrowserEvent;
+  type MouseEvent<T = unknown, E = unknown> = BrowserEvent & { readonly currentTarget: T };
   type TouchEvent<T = unknown> = BrowserEvent;
   type PointerEvent<T = unknown> = BrowserEvent;
   type WheelEvent<T = unknown> = BrowserEvent;
