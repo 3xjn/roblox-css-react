@@ -317,6 +317,13 @@ function SourceRuntime.create(react: React, options: Options?)
 		end,
 	}
 	for name, value in Values :: { [string]: any } do browser[name] = value end
+	-- Global numeric predicates coerce their arguments, unlike Number's methods.
+	browser.isNaN = function(value: any): boolean
+		return Values.Number.isNaN(Operations.number(value))
+	end
+	browser.isFinite = function(value: any): boolean
+		return Values.Number.isFinite(Operations.number(value))
+	end
 	browser.Map, browser.Set, browser.WeakMap, browser.WeakSet = Collections.Map, Collections.Set, Collections.WeakMap, Collections.WeakSet
 	browser.URL, browser.URLSearchParams = urlRealm.URL, urlRealm.URLSearchParams
 	browser.Symbol, browser.JSON = Symbols.Symbol, Json

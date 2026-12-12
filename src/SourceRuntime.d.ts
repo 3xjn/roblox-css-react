@@ -60,6 +60,8 @@ export type WindowValue=SourceDocument.WindowValue;
 /** Platform APIs without an installed implementation remain absent at runtime.
  * The embedding application may supply real capabilities in Options.globals. */
 export interface ValueGlobals extends Values.Globals {
+  readonly isNaN: (value?: unknown) => boolean;
+  readonly isFinite: (value?: unknown) => boolean;
   readonly Map:Collections.MapConstructor;
   readonly Set:Collections.SetConstructor;
   readonly WeakMap:Collections.WeakMapConstructor;
