@@ -142,6 +142,30 @@ do
 	releaseHook()
 	bridge.destroy()
 	assert(not pcall(vector,1))
+	local effectRef, commitEffect, pending = {}, nil, nil
+	local effects = require(runtime.SourceReact).create({
+		useRef=function() return effectRef end,
+		useLayoutEffect=function(callback,inputs) commitEffect=callback pending=inputs[1] end,
+		useEffect=function(_,inputs) return inputs end,
+	},nil,nil)
+	local function effect(...)
+		return ops.callWithArray(effects.react.useEffect,nil,fn,{...},select("#",...))
+	end
+	local first = effect(1,nil)
+	commitEffect()
+	assert(effect(1,nil) == first and pending == effectRef.current)
+	assert(effect(1,nil,3) == first and pending ~= effectRef.current)
+	commitEffect()
+	assert(effect(1,nil,4) ~= first)
+	local dynamicDeps = deps(1,nil,3)
+	assert(effects.react.useEffect(fn,dynamicDeps) == first and pending ~= effectRef.current)
+	commitEffect()
+	arrays.set(dynamicDeps,2,9)
+	assert(effect(1,nil,9) == first and pending ~= effectRef.current)
+	commitEffect()
+	arrays.set(dynamicDeps,2,10)
+	assert(effect(1,nil,10) ~= first)
+	effects.destroy()
 end
 do
 	local read = ops.readPattern({"a","missing","a"},true)

@@ -170,7 +170,11 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
    assert(count~=nil or Arrays.owns(value),'Source hook dependencies need a logical source array')
    local equal=previous~=nil and Operations.equalHookInputs(value,previous.source,count,previous.count)
    if equal then
-    candidate=if retainPrevious then previous else {source=value,count=count,native=previous.native}
+    -- Equal, compiler-owned vectors of equal length are interchangeable.
+    -- A dynamic array may mutate later. A prefix match of different lengths
+    -- must still commit the latest effect dependencies for the next render.
+    candidate=if retainPrevious or (count~=nil and count==previous.count)
+     then previous else {source=value,count=count,native=previous.native}
    else candidate={source=value,count=count,native={table.freeze({})}} end
   end
   -- An interrupted render must not replace the last committed dependency
