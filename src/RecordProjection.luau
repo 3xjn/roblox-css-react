@@ -26,12 +26,25 @@ local function sameField(a: any,b: any): boolean
 	return Objects.is(a,b) or (Arrays.owns(a) and Arrays.owns(b))
 end
 
-return function(ops: any, body: any, pure: any, ordinary: any): any
+local function intrinsicObject(deps: any): boolean
+	return type(deps)=="table" and getmetatable(deps)==nil and rawequal(rawget(deps,"Object"),Objects)
+end
+
+return function(ops: any, body: any, pure: any, ordinary: any, assign: any, mapping: any): any
 	local saved: any = nil
 	local function matches(last: any,a: any,b: any): boolean
 		if not Objects.is(b,last.b) or not Records.sameData(a,last.left,sameField)
 			or (last.right and not Records.sameData(b,last.right,Objects.is)) then return false end
 		for fn in last.calls do if not ordinary(fn) then return false end end
+		if last.deps and not intrinsicObject(last.deps) then return false end
+		if last.mapped then
+			for _,entry in last.mapped.entries do
+				if entry.read()~=entry.key then return false end
+				if entry.data and (not ops.isPlain(entry.data) or not Records.sameData(entry.data,entry.snapshot,Objects.is)) then
+					return false
+				end
+			end
+		end
 		return true
 	end
 	local function run(receiver: any, target: any, a: any, b: any, witness: any?): any
@@ -44,10 +57,20 @@ return function(ops: any, body: any, pure: any, ordinary: any): any
 			return copy(last.result)
 		end
 		local eligible, output, calls = true, nil :: any, {}
+		local deps: any, mapped: any = nil, nil
+		local function returned(value: any): boolean
+			return mapped and mapped.outputs[value]==true or false
+		end
 		local function input(owner: any): boolean
 			return rawequal(owner,a) or rawequal(owner,b)
 		end
 		local trace = setmetatable({
+			untracked = function(value: any,owner: any)
+				if not rawequal(value,Objects) or not intrinsicObject(owner) or (deps and deps~=owner) then
+					eligible=false
+				else deps=owner end
+				return value
+			end,
 			truthy = ops.truthy,
 			strictEqual = function(left: any,right: any)
 				if not scalar(left) or not scalar(right) then eligible = false end
@@ -77,6 +100,7 @@ return function(ops: any, body: any, pure: any, ordinary: any): any
 				return ops.keys(owner)
 			end,
 			get = function(owner: any, key: any)
+				if deps and rawequal(owner,Objects) and key=="assign" then return ops.get(owner,key) end
 				if not (input(owner) or scalar(owner)) or not scalar(key) then eligible = false end
 				local value = ops.get(owner,key)
 				-- Do not mistake a nested reference for a parameter on replay.
@@ -99,10 +123,43 @@ return function(ops: any, body: any, pure: any, ordinary: any): any
 				return ops.string(value)
 			end,
 			binary = function(operator: string,x: any,y: any)
+				if (operator=="!=" or operator=="==") and Nulls.isNullish(y) and returned(x) then
+					return ops.binary(operator,x,y)
+				end
 				if not scalar(x) or not scalar(y) then eligible = false end
 				return ops.binary(operator,x,y)
 			end,
 			callSlots = function(fn: any,owner: any,count: number,...: any)
+				if eligible and ordinary(fn) and count==select("#",...) then
+					local first,second=...
+					if deps and fn==assign and rawequal(owner,Objects) and count==2
+						and output and rawequal(first,output) and returned(second) then
+						calls[fn]=true
+						return ops.callSlots(fn,owner,count,...)
+					end
+					local read=count==1 and scalar(first) and mapping(fn)
+					local key=read and read()
+					if key then
+						local data=ops.callSlots(fn,owner,count,...)
+						if not Nulls.isNullish(data) then
+							if not ops.isPlain(data) or rawequal(data,output) or input(data) then eligible=false;return data end
+							for _,name in Records.ownKeys(data) do
+								if type(name)~="string" or name=="__proto__" or not scalar(rawget(data,name)) then
+									eligible=false;return data
+								end
+							end
+						end
+						calls[fn]=true
+						mapped=mapped or {entries={},outputs={}}
+						local entry: any={read=read,key=key}
+						if not Nulls.isNullish(data) then
+							entry.data,entry.snapshot=data,copy(data)
+							mapped.outputs[data]=true
+						end
+						table.insert(mapped.entries,entry)
+						return data
+					end
+				end
 				if eligible and ordinary(fn) and count == select("#",...)
 					and pure(fn,owner,input(owner),count,(...)) then
 					calls[fn] = true
@@ -116,7 +173,7 @@ return function(ops: any, body: any, pure: any, ordinary: any): any
 		local result = body(trace,receiver,target,a,b)
 		if eligible and output and rawequal(output,result) and ops.isPlain(result) then
 			saved = {b=b,left=copy(a),right=if scalar(b) then nil else copy(b),
-				calls=calls,result=copy(result)}
+				calls=calls,result=copy(result),deps=deps,mapped=mapped}
 			if witness then witness.saved=saved end
 		end
 		return result

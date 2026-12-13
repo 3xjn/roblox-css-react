@@ -524,6 +524,47 @@ do
 	assert(run().b==6 and attempts==3)
 end
 do
+	local deps={Object=require(runtime.SourceObjects),String=require(runtime.SourceValues).String,keys=ops.object()}
+	ops.define(deps.keys,"code","data-id")
+	local left,right,shared=ops.object(),ops.object(),ops.object()
+	ops.define(left,"index",3)
+	ops.define(shared,"data-active","")
+	local choose=ops.dataMapping(ops.functionSlots(function() return shared end,"choose",1,"method"),deps,"","",false)
+	local format=ops.dataMapping(ops.functionSlots(function(_,_,value)
+		local out=ops.object()
+		ops.define(out,ops.get(deps.keys,"code"),ops.callSlots(deps.String,nil,1,value))
+		return out
+	end,"format",1,"arrow"),deps,"keys","code",true)
+	ops.define(right,"choose",choose)
+	ops.define(right,"format",format)
+	local calls=0
+	local project=ops.recordBuilder(ops,function(o,_,_,a,b)
+		calls+=1
+		local out=o.object()
+		for _,name in {"choose","format"} do
+			local part=o.callSlots(o.get(b,name),b,1,o.get(a,"index"))
+			if o.binary("!=",part,require(runtime.Nulls).value) then
+				local object=o.untracked(deps.Object,deps)
+				o.callSlots(o.get(object,"assign"),object,2,out,part)
+			end
+		end
+		return out
+	end)
+	local function run() return project(nil,nil,left,right) end
+	assert(run()["data-id"]=="3" and run()["data-active"]=="" and calls==1,"missing projection reuse")
+	ops.set(shared,"data-active","yes")
+	assert(run()["data-active"]=="yes" and calls==2)
+	ops.set(deps.keys,"code","other")
+	assert(run().other=="3" and calls==3)
+	local release=ops.registerCall(format,function() return shared end)
+	assert(run().other==nil and run().other==nil and calls==5)
+	release()
+	assert(run().other=="3" and calls==5)
+	local reads=0
+	ops.defineAccessor(deps.keys,"code",ops.functionSlots(function() reads+=1;return "new" end,"get",0,"method"),nil,true,true)
+	assert(run().new=="3" and run().new=="3" and reads==2 and calls==7)
+end
+do
 	local executions, effects = 0,0
 	local left, right = ops.object(),ops.object()
 	ops.define(left,"a",false)

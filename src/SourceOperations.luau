@@ -2639,7 +2639,20 @@ end
 Objects.configure({ keys = objectStatics.keys, values = objectStatics.values, entries = objectStatics.entries,
 	assign = objectStatics.assign, hasOwn = objectStatics.hasOwn, freeze = objectStatics.freeze })
 local recordBuilder = require(script.Parent.RecordProjection)
-function Operations.untracked(value: any): any return value end
+function Operations.untracked(value: any, _deps: any?): any return value end
+function Operations.dataMapping(fn: any,deps: any,namespace: string,key: string,convert: boolean): any
+	sourceFunctions[fn].mapping=function(): any
+		if type(deps)~="table" or getmetatable(deps)~=nil then return nil end
+		if convert and (not rawequal(rawget(deps,"String"),Values.String) or nativeCalls[Values.String]) then return nil end
+		if namespace=="" then return true end
+		local module=rawget(deps,namespace)
+		if not Operations.isPlain(module) or not Records.hasOwn(module,key) then return nil end
+		local name=rawget(module,key)
+		if type(name)=="string" and name~="__proto__" then return name end
+		return nil
+	end
+	return fn
+end
 function Operations.nullReturn(fn: any, guard: string): any
 	sourceFunctions[fn].nullReturn = guard
 	return fn
@@ -2658,7 +2671,10 @@ local function pure(fn: any, owner: any, input: boolean, count: number, first: a
 	return guard == "always" or (guard == "null" and rawequal(first,Nulls.value))
 end
 function Operations.recordBuilder(provider: any, body: any): any
-	local callback,observed=recordBuilder(provider,body,pure,ordinary)
+	local callback,observed=recordBuilder(provider,body,pure,ordinary,objectStatics.assign,function(fn: any)
+		local state=sourceFunctions[fn]
+		return state and rawget(state,"mapping")
+	end)
 	observedBuilders[callback]=observed
 	return callback
 end

@@ -58,7 +58,8 @@ export interface Provider {
  readonly functionSlots:(callback:(this:void,receiver:unknown,newTarget:unknown,...args:unknown[])=>unknown,name:string,length:number,kind:'ordinary'|'arrow'|'method')=>unknown;
  readonly recordBuilder:(provider:Provider,body:(this:void,trace:Provider,receiver:unknown,target:unknown,a:unknown,b:unknown)=>unknown)=>(this:void,receiver:unknown,target:unknown,...args:unknown[])=>unknown;
  readonly nullReturn:(fn:unknown,guard:'always'|'null')=>unknown;
- readonly untracked:(value:unknown)=>unknown;
+ readonly dataMapping:(fn:unknown,deps:unknown,namespace:string,key:string,convert:boolean)=>unknown;
+ readonly untracked:(value:unknown,deps?:unknown)=>unknown;
  readonly construct:(constructor:unknown,args:readonly unknown[],newTarget?:unknown)=>unknown;
  readonly functionValue:(callback:(this:void,receiver:unknown,args:readonly unknown[],newTarget:unknown)=>unknown,name:string,length:number,kind:'ordinary'|'arrow'|'method',dependencies?:string,kernel?:(this:void,values:readonly unknown[])=>number,positional?:boolean)=>unknown;
  readonly classValue:(name:string,base:unknown,derived:boolean,constructor:((this:void,frame:unknown,args:readonly unknown[])=>unknown)|undefined,fields:((this:void,receiver:unknown)=>void)|undefined,length:number)=>unknown;
@@ -163,6 +164,7 @@ export declare const flowCall:Provider['flowCall'];
 export declare const recordBuilder:Provider['recordBuilder'];
 export declare const nullReturn:Provider['nullReturn'];
 export declare const untracked:Provider['untracked'];
+export declare const dataMapping:Provider['dataMapping'];
 export declare const construct:Provider['construct'];
 export declare const functionValue:Provider['functionValue'];
 export declare const asyncFunctionValue:Provider['asyncFunctionValue'];
