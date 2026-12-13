@@ -838,10 +838,41 @@ function Operations.keys(value: any): any
 	end
 	return result
 end
+-- The wrapper retains its adapter. Weak registry edges never retain a realm.
+local dependencyHooks: {[any]: any} = setmetatable({}, {__mode = "kv"}) :: any
+function Operations.dependencyHook(invoke: any): any
+	local function hook(callback: any, deps: any): any
+		return invoke(callback, deps, nil)
+	end
+	dependencyHooks[hook] = invoke
+	return hook
+end
+
+-- A compiler-owned dense literal cannot escape through a registered hook.
+-- Reconstitute an ordinary JS array for every other target, including
+-- calls redirected by a source realm or a native adapter.
+function Operations.callWithArray(fn: any, receiver: any, first: any, values: any, count: number): any
+	local hook = dependencyHooks[fn]
+	if hook and not nativeCalls[fn] and not nativeObjects[fn] then
+		return (hook(first, values, count))
+	end
+	return Operations.callSlots(fn, receiver, 2, first, Arrays.literal(values, count))
+end
+
 -- The source React protocol compares the shared prefix with Object.is.
 -- Direct slots have no observable reads. Once an accessor can run, keep
 -- checking lengths and reading through the provider for the rest of the list.
-function Operations.equalHookInputs(current: any, previous: any): boolean
+function Operations.equalHookInputs(current: any, previous: any, currentCount: number?, previousCount: number?): boolean
+	if currentCount and previousCount then
+		for i = 1, math.min(currentCount, previousCount) do
+			if not Objects.is(current[i], previous[i]) then return false end
+		end
+		return true
+	end
+	-- Mixed literal/dynamic sites retain accessor order and length changes.
+	-- Never adopt the committed vector itself during an interruptible render.
+	if currentCount then current = Arrays.adopt(table.clone(current), currentCount) end
+	if previousCount then previous = Arrays.adopt(table.clone(previous), previousCount) end
 	local at = 0
 	if not nativeObjects[current] and not nativeObjects[previous] then
 		local count = math.min(Arrays.length(current), Arrays.length(previous))

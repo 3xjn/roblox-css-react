@@ -112,7 +112,36 @@ do
 	local changed = render(2)
 	commit()
 	assert(render(2) == changed)
+	local function vector(...)
+		local values = {...}
+		local result = ops.callWithArray(bridge.react.useMemo,bridge.react,fn,values,select("#",...))
+		assert(not arrays.owns(values))
+		return result
+	end
+	assert(vector(2,3) == changed)
+	local literal = vector(3,nil,0/0,-0.0)
+	commit()
+	assert(vector(3,nil,0/0,-0.0) == literal)
+	assert(vector(3,nil,0/0,0) ~= literal)
+	assert(vector() == literal and render(3) == literal)
+	local dynamic = render(8)
+	commit()
+	assert(vector(8) == dynamic and vector(3) ~= literal)
+	local custom = ops.functionSlots(function(owner,_,arg,list)
+		assert(owner == bridge and arg == fn and arrays.owns(list))
+		assert(arrays.length(list) == 3 and arrays.has(list,2) and list[1] == false)
+		return list
+	end,"useMemo",2,"method")
+	local input = {false,2}
+	assert(ops.callWithArray(custom,bridge,fn,input,3) == input)
+	local releaseHook = ops.registerCall(bridge.react.useMemo,function(_,owner,args)
+		assert(owner == bridge and arrays.owns(args[2]) and arrays.length(args[2]) == 0)
+		return 11
+	end)
+	assert(ops.callWithArray(bridge.react.useMemo,bridge,fn,{},0) == 11)
+	releaseHook()
 	bridge.destroy()
+	assert(not pcall(vector,1))
 end
 do
 	local read = ops.readPattern({"a","missing","a"},true)

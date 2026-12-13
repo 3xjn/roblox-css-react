@@ -158,7 +158,7 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
   originals[wrapped]=callback
   return wrapped
  end
- local function dependencies(value: any, retainPrevious: boolean?): any
+ local function dependencies(value: any, retainPrevious: boolean?, count: number?): any
   assert(not closed,'Source React runtime is destroyed')
   -- The native 17 peer additionally invalidates on a dependency length change.
   -- A native ref and commit effect adapt this input to the source 19 protocol;
@@ -167,11 +167,11 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
   local previous=reference.current
   local candidate: any=nil
   if not Nulls.isNullish(value) then
-   assert(Arrays.owns(value),'Source hook dependencies need a logical source array')
-   local equal=previous~=nil and Operations.equalHookInputs(value,previous.source)
+   assert(count~=nil or Arrays.owns(value),'Source hook dependencies need a logical source array')
+   local equal=previous~=nil and Operations.equalHookInputs(value,previous.source,count,previous.count)
    if equal then
-    candidate=if retainPrevious then previous else {source=value,native=previous.native}
-   else candidate={source=value,native={table.freeze({})}} end
+    candidate=if retainPrevious then previous else {source=value,count=count,native=previous.native}
+   else candidate={source=value,count=count,native={table.freeze({})}} end
   end
   -- An interrupted render must not replace the last committed dependency
   -- reference. This callback is revocable along with other owned host entries.
@@ -425,12 +425,12 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
  end
  for _,name in {'useMemo','useEffect','useLayoutEffect','useInsertionEffect'} do
   local hook=react[name]
-  if type(hook)=='function' then source[name]=function(callback: any,deps: any): any
-   if name=='useMemo' then return (hook :: any)(gateway(callback),dependencies(deps,true)) end
+  if type(hook)=='function' then source[name]=Operations.dependencyHook(function(callback: any,deps: any,count: number?): any
+   if name=='useMemo' then return (hook :: any)(gateway(callback),dependencies(deps,true,count)) end
    return (hook :: any)(gateway(callback,nil,function(cleanup: any): any
     return if type(cleanup)=='function' then gateway(cleanup) else cleanup
-   end),dependencies(deps))
-  end end
+   end),dependencies(deps,false,count))
+  end) end
  end
  if type(source.useInsertionEffect)~='function' and type(source.useLayoutEffect)=='function' then
   source.useInsertionEffect=source.useLayoutEffect
@@ -478,12 +478,12 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
   local state=info(context,objectToken)
   return react.useContext(if state then state.native else context)
  end
- source.useCallback=function(callback: any,deps: any): any
+ source.useCallback=Operations.dependencyHook(function(callback: any,deps: any,count: number?): any
   local wrapped=gateway(callback)
-  local selected=react.useCallback(wrapped,dependencies(deps,true))
+  local selected=react.useCallback(wrapped,dependencies(deps,true,count))
   -- Own gateways carry their source identity without a strong registry edge.
   return originals[selected] or selected
- end
+ end)
  source.useImperativeHandle=function(ref: any,create: any,deps: any)
   return react.useImperativeHandle(refValue(ref),gateway(create),dependencies(deps))
  end

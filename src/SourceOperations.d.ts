@@ -43,6 +43,7 @@ export interface Provider {
  readonly call:(callback:unknown,receiver:unknown,args:readonly unknown[])=>unknown;
  readonly callPositional:(callback:unknown,receiver:unknown,args:readonly unknown[],count:number)=>unknown;
  readonly callSlots:(callback:unknown,receiver:unknown,count:number,...args:unknown[])=>unknown;
+ readonly callWithArray:(callback:unknown,receiver:unknown,first:unknown,values:readonly unknown[],count:number)=>unknown;
  readonly functionSlots:(callback:(this:void,receiver:unknown,newTarget:unknown,...args:unknown[])=>unknown,name:string,length:number,kind:'ordinary'|'arrow'|'method')=>unknown;
  readonly recordBuilder:(provider:Provider,body:(this:void,trace:Provider,receiver:unknown,target:unknown,a:unknown,b:unknown)=>unknown)=>(this:void,receiver:unknown,target:unknown,...args:unknown[])=>unknown;
  readonly nullReturn:(fn:unknown,guard:'always'|'null')=>unknown;
@@ -131,6 +132,7 @@ export declare const strictEqual:Provider['strictEqual'];
 export declare const call:Provider['call'];
 export declare const callPositional:Provider['callPositional'];
 export declare const callSlots:Provider['callSlots'];
+export declare const callWithArray:Provider['callWithArray'];
 export declare const functionSlots:Provider['functionSlots'];
 export declare const recordBuilder:Provider['recordBuilder'];
 export declare const nullReturn:Provider['nullReturn'];
