@@ -76,6 +76,8 @@ export interface Provider {
  readonly array:(values:readonly unknown[],length:number,holes?:readonly number[])=>unknown[];
  readonly arrayPush:(target:unknown,value:unknown)=>void;
  readonly arrayHole:(target:unknown)=>void;
+ readonly restArguments:(args:readonly unknown[],start:number)=>unknown;
+ readonly callSpread:(callback:unknown,receiver:unknown,input:unknown)=>unknown;
  readonly arraySpread:(target:unknown,value:unknown)=>void;
  readonly object:(prototype?:unknown)=>unknown;
  readonly literalShape:(keys:readonly string[])=>(this:void,record:object)=>unknown;
@@ -152,6 +154,8 @@ export declare const iterable:Provider['iterable'];
 export declare const array:Provider['array'];
 export declare const arrayPush:Provider['arrayPush'];
 export declare const arrayHole:Provider['arrayHole'];
+export declare const restArguments:Provider['restArguments'];
+export declare const callSpread:Provider['callSpread'];
 export declare const arraySpread:Provider['arraySpread'];
 export declare const object:Provider['object'];
 export declare const literalShape:Provider['literalShape'];

@@ -923,13 +923,44 @@ end
 function Operations.array(values: any, length: number, holes: any?): any return Arrays.literal(values, length, holes) end
 function Operations.arrayPush(value: any, item: any) Arrays.push(value, item) end
 function Operations.arrayHole(value: any) Arrays.setLength(value, Arrays.length(value) + 1) end
+-- A rest list is a fresh array of arguments. Its creation never invokes
+-- the caller's slice method, and missing slots become own undefined values.
+function Operations.restArguments(args: any, start: number): any
+	local count = math.max(0, Arrays.length(args) - start)
+	local result = table.create(count)
+	for i = 1, count do result[i] = rawget(args, start + i) end
+	return Arrays.adopt(result, count)
+end
+-- The built-in values iterator reads consecutive slots, including holes.
+-- Limit unpacking to short lists and leave arbitrary iterators observable.
+local function spreadCount(input: any): number?
+	if Arrays.owns(input) and not nativeObjects[input] and not Arrays.hasProperty(input, Symbols.Symbol.iterator) then
+		local count = Arrays.length(input)
+		if count <= 32 then return count end
+	end
+	return nil
+end
 function Operations.arraySpread(value: any, input: any)
+	local count = spreadCount(input)
+	if count and count > 0 and value ~= input then
+		Arrays.push(value, table.unpack(input, 1, count))
+		return
+	elseif count == 0 then return end
 	local iterator = Operations.iterable(input)
 	while true do
 		local step = iterator.next(iterator)
 		if step.done then break end
 		Arrays.push(value, step.value)
 	end
+end
+function Operations.callSpread(callback: any, receiver: any, input: any): any
+	local count = spreadCount(input)
+	if count then
+		return Operations.callSlots(callback, receiver, count, table.unpack(input, 1, count))
+	end
+	local args = Arrays.adopt({}, 0)
+	Operations.arraySpread(args, input)
+	return Operations.call(callback, receiver, args)
 end
 function Operations.isPlain(value: any): boolean
 	return not nativeObjects[value] and Records.isPlain(value)

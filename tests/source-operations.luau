@@ -341,6 +341,33 @@ ops.set(props, "__proto__", inherited)
 assert(ops.get(props, "other") == 3 and #ops.keys(props) == 4)
 local list = arrays.adopt({[1] = "a", [3] = "c"}, 4, {0, 2, 3})
 do
+	local rest = ops.restArguments(list,1)
+	assert(arrays.length(rest)==3 and arrays.has(rest,0) and rest[2]=="c" and arrays.has(rest,2))
+	arrays.set(rest,1,"changed")
+	assert(list[3]=="c" and arrays.length(ops.restArguments(list,7))==0)
+	local owner = ops.object()
+	local collect = ops.registerNative(function(self,...)
+		assert(self==owner)
+		return table.pack(...)
+	end,"method")
+	local values = ops.callSpread(collect,owner,list)
+	assert(values.n==4 and values[1]=="a" and values[2]==nil and values[3]=="c" and values[4]==nil)
+	assert(ops.callSpread(collect,owner,arrays.adopt({},0)).n==0)
+	assert(ops.callSpread(collect,owner,arrays.adopt({},33)).n==33)
+	assert(ops.callSpread(collect,owner,"abc")[3]=="c")
+	local input = arrays.adopt({1,2},2)
+	local symbol = require(runtime.SourceSymbols).Symbol.iterator
+	local calls = 0
+	arrays.defineProperty(input,symbol,ops.registerNative(function()
+		calls += 1
+		return ops.iterable(arrays.adopt({false,8},2))
+	end,"free"))
+	local custom = ops.callSpread(collect,owner,input)
+	assert(calls==1 and custom.n==2 and custom[1]==false and custom[2]==8)
+	arrays.defineProperty(input,symbol,nil)
+	assert(not pcall(ops.callSpread,collect,owner,input))
+end
+do
 	local slots = table.pack(ops.unpackFixed(list, 4))
 	assert(slots.n == 4 and slots[1] == "a" and slots[2] == nil and slots[3] == "c" and slots[4] == nil)
 	local short = table.pack(ops.unpackFixed(arrays.adopt({false}, 1), 2))
