@@ -483,6 +483,8 @@ function Operations.get(receiver: any, key: any): any
 	return nil
 end
 function Operations.string(value: any): string
+	if type(value) == "string" then return value end
+	if type(value) == "number" then return NumberStrings.toString(value) end
 	local primitive = Operations.toPrimitive(value, "string")
 	local tag = kind(primitive)
 	if tag == "symbol" then typeError("Implicit string conversion of a Symbol") end

@@ -77,6 +77,12 @@ return function(ops: any, body: any, pure: any, ordinary: any): any
 					or not scalar(value) then eligible = false end
 				return ops.set(owner,key,value)
 			end,
+			string = function(value: any)
+				-- Objects can run arbitrary coercion code, including an array
+				-- whose identity was otherwise immaterial to the projection.
+				if not scalar(value) then eligible = false end
+				return ops.string(value)
+			end,
 			binary = function(operator: string,x: any,y: any)
 				if not scalar(x) or not scalar(y) then eligible = false end
 				return ops.binary(operator,x,y)

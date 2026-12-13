@@ -6,6 +6,37 @@ local records = require(runtime.Records)
 local arrays = require(runtime.Arrays)
 local props = ops.object()
 do
+	local symbol=require(runtime.SourceSymbols).Symbol
+	assert(ops.string(-0.0)=="0" and ops.string(9007199254740991)=="9007199254740991")
+	assert(ops.string(-9007199254740991)=="-9007199254740991" and ops.string(1e21)=="1e+21")
+	assert(ops.string(0.000001)=="0.000001" and ops.string(1e-7)=="1e-7")
+	assert(ops.string(nil)=="undefined" and ops.string(require(runtime.Nulls).value)=="null")
+	assert(not pcall(ops.string,symbol("bad")))
+	local calls, conversions=0,0
+	local input=records.adopt({value=50},{"value"})
+	local render=ops.recordBuilder(ops,function(o,_,_,a)
+		calls+=1
+		local out=o.object()
+		o.set(out,"width",o.string(o.get(a,"value")).."%")
+		return out
+	end)
+	local function run() return render(nil,nil,input,nil).width end
+	assert(run()=="50%" and run()=="50%" and calls==1)
+	ops.set(input,"value",5.25)
+	assert(run()=="5.25%" and calls==2)
+	local object=ops.object()
+	ops.define(object,symbol.toPrimitive,ops.functionSlots(function(receiver,_,hint)
+		assert(receiver==object)
+		if hint=="default" then return "add" end
+		assert(hint=="string")
+		conversions+=1
+		return conversions
+	end,"convert",1,"method"))
+	assert(ops.binary("+","",object)=="add")
+	ops.set(input,"value",object)
+	assert(run()=="1%" and run()=="2%" and calls==4)
+end
+do
 	local wrapped, calls, cleaned = nil, 0, {}
 	local bridge = require(runtime.SourceReact).create({
 		useRef=function() return {} end,

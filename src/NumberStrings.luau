@@ -16,6 +16,11 @@ function NumberStrings.toString(value: number): string
 	if value == 0 then
 		return "0"
 	end
+	-- Safe integers already have an exact fixed decimal representation.
+	-- Above this range a shorter decimal can round to the same double.
+	if math.abs(value) <= 9007199254740991 and math.floor(value) == value then
+		return string.format("%.0f", value)
+	end
 	local result = ""
 	for precision = 1, 17 do
 		result = string.format("%." .. precision .. "g", value)
