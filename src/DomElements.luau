@@ -454,6 +454,32 @@ local function border(current: State, side: string): number
  local value = context.getResolvedProperty("border-" .. side .. "-width")
  return if value then (tonumber(value:match("^%s*([%+%-]?[%d%.]+)")) or 0) else 0
 end
+-- A clipped element can have scrollable overflow even when its padding
+-- box is collapsed. Measure logical children, excluding native decoration.
+local function scrollExtent(current: State, horizontal: boolean): number
+ local target = assert(current.target)
+ local context = assert(current.context)
+ local leading = border(current, if horizontal then "left" else "top")
+ local trailing = border(current, if horizontal then "right" else "bottom")
+ local function coordinate(v: Vector2): number return if horizontal then v.X else v.Y end
+ local origin = coordinate(target.AbsolutePosition) + leading
+ local extent = math.max(0, coordinate(target.AbsoluteSize) - leading - trailing)
+ local resolve = context.getNodeTarget
+ local root = if context.getNode then context.getNode() else nil
+ if root and resolve then
+  local function visit(node: any)
+   for _, child in node.children do
+    local view = (resolve :: any)(child)
+    if view and view:IsDescendantOf(target) then
+     extent = math.max(extent, coordinate(view.AbsolutePosition) + coordinate(view.AbsoluteSize) - origin)
+     if not view.ClipsDescendants then visit(child) end
+    elseif not view then visit(child) end
+   end
+  end
+  visit(root)
+ end
+ return math.round(extent)
+end
 local function offsetParent(self: any): any
  local current = geometryState(self)
  if not current then return Nulls.value end
@@ -496,6 +522,7 @@ for _, name in { "offsetTop", "offsetLeft", "offsetWidth", "offsetHeight", "clie
   if (name == "scrollWidth" or name == "scrollHeight") and target:IsA("ScrollingFrame") then
    return if horizontal then target.AbsoluteCanvasSize.X else target.AbsoluteCanvasSize.Y
   end
+  if name == "scrollWidth" or name == "scrollHeight" then return scrollExtent(current, horizontal) end
   return size
  end
  local kind: DomClasses.Kind = if name:sub(1, 6) == "offset" then "html" else "element"
