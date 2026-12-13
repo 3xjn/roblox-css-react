@@ -467,6 +467,10 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
   -- Seal the provider topology at first use. Late imports stay subscribed
   -- to the original context so children never remount to install a reader.
   local groups: {any}={}
+  local slots=0
+  local function fullRead(): any
+   return source.useContext(context)
+  end
   contextState.subscribe=function(fields: {string}): any
    if closed or contextState.started or type(react.createElement)~='function' then return nil end
    for _,group in groups do
@@ -474,6 +478,18 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
     local same=true
     for i,key in fields do if group.keys[i]~=key then same=false;break end end
     if same then return group end
+   end
+   -- Every group adds a provider and every field is sampled on publication,
+   -- even for linked readers outside the mounted tree. Bound both costs.
+   -- Revert the whole plan before mounting so import order cannot decide
+   -- which consumers benefit from narrower subscriptions.
+   slots+=#fields
+   if slots>32 or #groups>=8 then
+    for _,group in groups do group.read=fullRead end
+    table.clear(groups)
+    contextState.provider=nil
+    contextState.started=true
+    return nil
    end
    local keys=table.clone(fields)
    local function snapshot(value: any): any
