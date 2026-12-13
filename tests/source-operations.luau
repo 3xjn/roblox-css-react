@@ -4,6 +4,9 @@ local runtime = game.ReplicatedStorage.RobloxStylingDemo.CssReact
 local ops = require(runtime.SourceOperations)
 local records = require(runtime.Records)
 local arrays = require(runtime.Arrays)
+assert(ops.scalarInputs(true, false, 0, nil, 0/0, -math.huge))
+assert(not ops.scalarInputs(0, nil, {}) and not ops.scalarInputs("1"))
+assert(not ops.scalarInputs(require(runtime.Nulls).value))
 local props = ops.object()
 do
 	local dom = require(runtime.DomElements)

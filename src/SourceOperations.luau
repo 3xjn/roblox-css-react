@@ -543,6 +543,15 @@ function Operations.number(value: any): number
 	assert(kind(primitive) ~= "symbol", "TypeError: cannot convert a Symbol to a number")
 	return Values.Number(primitive)
 end
+-- The compiler may reorder or omit pure scalar expressions only when
+-- neither coercion nor nullish handling can invoke the source object ABI.
+function Operations.scalarInputs(...: any): boolean
+	for i = 1, select("#", ...) do
+		local item = select(i, ...)
+		if item ~= nil and type(item) ~= "number" and type(item) ~= "boolean" then return false end
+	end
+	return true
+end
 function Operations.truthy(value: any): boolean return Nulls.truthy(value) end
 local function integer(value: any): number
 	local number = Operations.number(value)

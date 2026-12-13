@@ -42,6 +42,7 @@ export interface Provider {
  readonly strictEqual:(left:unknown,right:unknown)=>boolean;
  readonly call:(callback:unknown,receiver:unknown,args:readonly unknown[])=>unknown;
  readonly callPositional:(callback:unknown,receiver:unknown,args:readonly unknown[],count:number)=>unknown;
+ readonly scalarInputs:(...args:unknown[])=>boolean;
  readonly callField:(receiver:unknown,key:string,count:number,...args:unknown[])=>unknown;
  readonly callSlots:(callback:unknown,receiver:unknown,count:number,...args:unknown[])=>unknown;
  readonly callWithArray:(callback:unknown,receiver:unknown,first:unknown,values:readonly unknown[],count:number)=>unknown;
@@ -137,6 +138,7 @@ export declare const binary:Provider['binary'];
 export declare const strictEqual:Provider['strictEqual'];
 export declare const call:Provider['call'];
 export declare const callPositional:Provider['callPositional'];
+export declare const scalarInputs:Provider['scalarInputs'];
 export declare const callField:Provider['callField'];
 export declare const callSlots:Provider['callSlots'];
 export declare const callWithArray:Provider['callWithArray'];
