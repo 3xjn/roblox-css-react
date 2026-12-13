@@ -70,6 +70,28 @@ do
 end
 do
 	local dom = require(runtime.DomElements)
+	local root = Instance.new("Frame")
+	local opts = {document={}, documentRoot=root}
+	local parent = {}
+	local first,second = {parent=parent},{parent=parent}
+	parent.children = {first,second}
+	local nested = {parent=first}
+	first.children = {nested}
+	local function attach(node)
+		local frame = Instance.new("Frame")
+		frame.Parent = root
+		return dom.create(frame,{getNode=function() return node end},opts)
+	end
+	local b,a,c = attach(second),attach(first),attach(nested)
+	assert(a.element.compareDocumentPosition(b.element)==4 and b.element.compareDocumentPosition(a.element)==2)
+	assert(c.element.compareDocumentPosition(b.element)==4 and a.element.compareDocumentPosition(c.element)==20)
+	parent.children = {second,first}
+	assert(c.element.compareDocumentPosition(b.element)==2 and b.element.compareDocumentPosition(c.element)==4)
+	a.release();b.release();c.release()
+	root:Destroy()
+end
+do
+	local dom = require(runtime.DomElements)
 	local events = require(runtime.SourceEvents).create(ops)
 	local frame = Instance.new("Frame")
 	local boundary = dom.create(frame, {}, {events=events})

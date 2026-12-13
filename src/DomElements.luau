@@ -591,6 +591,34 @@ method("element", "getAnimations", 0, function(self: any, options: any): any
 	return provider(assert(current.context)).getAnimations({ subtree = subtree })
 end)
 method("node", "contains", 1, function(self: any, other: any): boolean return DomClasses.contains(self, other) end)
+-- Native paint containers can be created in hash order or reparented for
+-- clipping. Within a shared source tree, only DOM ancestry orders elements.
+local function sourcePosition(a: Target.Context?, b: Target.Context?): number?
+	local left = a and a.getNode and a.getNode()
+	local right = b and b.getNode and b.getNode()
+	if not left or not right or left == right then return nil end
+	local function path(node: any): {any}
+		local result = {}
+		while node do
+			table.insert(result,node)
+			node = node.parent
+		end
+		return result
+	end
+	local x,y = path(left),path(right)
+	local i,j = #x,#y
+	if x[i] ~= y[j] then return nil end
+	while i > 0 and j > 0 and x[i] == y[j] do
+		i -= 1
+		j -= 1
+	end
+	if i == 0 then return 20 end
+	if j == 0 then return 10 end
+	local siblings = x[i+1].children
+	local first,second = table.find(siblings,x[i]),table.find(siblings,y[j])
+	if not first or not second then return nil end
+	return if first < second then 4 else 2
+end
 method("node", "compareDocumentPosition", 1, function(self: any, other: any): number
 	if not DomClasses.kind(other) then return Operations.intrinsicError("TypeError", "compareDocumentPosition requires a Node") end
 	if self == other then return 0 end
@@ -604,6 +632,8 @@ method("node", "compareDocumentPosition", 1, function(self: any, other: any): nu
 	local root = a.options.documentRoot
 	if not (a.target == root or assert(a.target):IsDescendantOf(root))
 		or not (b.target == root or assert(b.target):IsDescendantOf(root)) then return 1 end
+	local order = sourcePosition(a.context,b.context)
+	if order then return order end
 	local function path(target: Instance): { Instance }
 		local result: { Instance } = {}
 		local cursor: Instance? = target
