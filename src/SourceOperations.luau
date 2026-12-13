@@ -779,8 +779,15 @@ function Operations.arraySpread(value: any, input: any)
 		Arrays.push(value, step.value)
 	end
 end
+function Operations.copyPlain(target: any, source: any, skip: any?, stringsOnly: boolean?): boolean
+	if not Records.isPlain(source) or nativeObjects[source] or not Records.isPlain(target)
+		or nativeObjects[target] or table.isfrozen(target) then return false end
+	Records.copyData(target, source, skip, stringsOnly)
+	return true
+end
 function Operations.spreadObject(target: any, source: any)
 	if Nulls.isNullish(source) then return end
+	if Operations.copyPlain(target, source) then return end
 	for _, name in ownKeys(source) do
 		if enumerable(source, name) then Operations.define(target, name, Operations.get(source, name)) end
 	end
@@ -821,6 +828,7 @@ function Operations.objectRest(value: any, exclusions: any): any
 	local skipped = {}
 	for _, excluded in exclusions do skipped[keyOf(excluded)] = true end
 	local result = Operations.object()
+	if Operations.copyPlain(result, value, skipped) then return result end
 	for _, name in ownKeys(value) do
 		if not skipped[name] and enumerable(value, name) then Operations.define(result, name, Operations.get(value, name)) end
 	end
@@ -1739,6 +1747,7 @@ for _, entry in { { "getOwnPropertyNames", "string" }, { "getOwnPropertySymbols"
 end
 static(objectStatics, "keys", 1, function(value: any): any
 	Operations.requireObject(value)
+	if Records.isPlain(value) and not nativeObjects[value] then return Records.keys(value) end
 	local result = packet()
 	for _, name in ownKeys(value) do if type(name) == "string" and enumerable(value, name) then Arrays.push(result, name) end end
 	return result

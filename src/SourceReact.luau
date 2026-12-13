@@ -220,6 +220,7 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
  local function sourceCopy(value: any,skip: any?,symbols: boolean?): any
   local result=Operations.object()
   if Nulls.isNullish(value) then return result end
+  if Operations.copyPlain(result,value,skip,not symbols) then return result end
   for _,key in keys(value) do if not skip or not skip[key] then Operations.define(result,key,read(value,key)) end end
   if symbols and Records.owns(value) then
    for _,key in Records.ownKeys(value) do

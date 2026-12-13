@@ -5,6 +5,28 @@ local ops = require(runtime.SourceOperations)
 local records = require(runtime.Records)
 local arrays = require(runtime.Arrays)
 local props = ops.object()
+do
+	local symbol = require(runtime.SourceSymbols).Symbol("id")
+	local input, target = ops.object(), ops.object()
+	ops.define(input, "empty", nil)
+	ops.define(input, symbol, false)
+	ops.define(input, "9", "nine")
+	ops.define(input, "2", "two")
+	ops.define(target, "original", true)
+	ops.spreadObject(target, input)
+	local keys = records.ownKeys(target)
+	assert(keys[1] == "2" and keys[2] == "9" and keys[3] == "original" and keys[4] == "empty" and keys[5] == symbol)
+	assert(records.hasOwn(target, "empty") and ops.get(target, symbol) == false)
+	local rest = ops.objectRest(input, {"empty", symbol})
+	assert(not records.hasOwn(rest, "empty") and not records.hasOwn(rest, symbol) and rest["9"] == "nine")
+	local reads = 0
+	ops.defineAccessor(input, "dynamic", ops.functionValue(function()
+		reads += 1
+		return 10
+	end, "get", 0, "method"), nil, true, true)
+	ops.spreadObject(target, input)
+	assert(reads == 1 and target.dynamic == 10)
+end
 local evaluations, fallback = 0, 0
 local projection = ops.functionValue(function(_, args)
 	fallback += 1

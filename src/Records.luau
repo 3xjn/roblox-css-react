@@ -155,6 +155,19 @@ recordMetatable = {
 function Records.isPlain(value: any): boolean
 	return getmetatable(value) == recordMetatable and metadata[value] ~= nil
 end
+-- With ordinary data properties on both sides, no user code can observe the
+-- copy order. Enumeration orders indices and symbols when the result is read.
+-- Walk presence entries (not raw values) to preserve explicit undefined.
+function Records.copyData(target: any, source: any, skip: any?, stringsOnly: boolean?)
+	local state = ledger(target)
+	for _, entry in ledger(source).order do
+		local key = entry.key
+		if (not stringsOnly or type(key) == "string") and (not skip or not skip[key]) then
+			append(state, key)
+			rawset(target, key, rawget(source, key))
+		end
+	end
+end
 function Records.descriptor(record: any, key: any): any
 	local name = normalize(key)
 	if not ledger(record).present[name] then return nil end
