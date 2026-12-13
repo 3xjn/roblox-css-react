@@ -1,3 +1,4 @@
+--!optimize 2
 --!strict
 -- A renderer-owned document/window pair backed by an explicit native root.
 -- Membership follows that root, including while it is detached from DataModel.
@@ -207,15 +208,20 @@ function SourceDocument.create(root: Instance?, computedStyle: (any) -> any, onD
 	end
 	local pointer: any = {}
 	function pointer.begin(owner: any, input: InputObject)
+		-- Roblox also reports the same press to containing GuiObjects.
+		-- The first target already dispatched it through the DOM path.
+		if pointerInput == input then return end
 		stopPointer()
 		pointerOwner, pointerOrigin, pointerInput, pointerId = owner, owner, input, 1
 		local touch = input.UserInputType == Enum.UserInputType.Touch
 		local service = game:GetService("UserInputService")
+		local prototype = Operations.get(events.PointerEvent, "prototype")
 		local function send(kind: string, source: InputObject)
 			if not pointerOwner or not events then return end
-			local event = events.adoptEvent(DomEvents.create(kind, { bubbles = true, cancelable = true, composed = true }))
+			local event = events.adoptEvent(DomEvents.create(kind, { bubbles = true, cancelable = true, composed = true }), prototype)
 			local position = source.Position
 			for key, value in { pointerId = 1, pointerType = if touch then "touch" else "mouse",
+				detail = if kind == "pointerdown" then 1 else 0,
 				button = 0, buttons = if kind == "pointerup" then 0 else 1,
 				clientX = position.X, clientY = position.Y, shiftKey = false, ctrlKey = false, altKey = false, metaKey = false } do
 				Operations.set(event, key, value)
@@ -223,6 +229,12 @@ function SourceDocument.create(root: Instance?, computedStyle: (any) -> any, onD
 			Operations.set(event, "nativeEvent", event)
 			events.dispatchEvent(pointerOwner, event)
 		end
+		local started, reason = pcall(send, "pointerdown", input)
+		if not started then
+			stopPointer()
+			error(reason, 0)
+		end
+		if pointerInput ~= input then return end
 		table.insert(pointerConnections, service.InputChanged:Connect(function(changed: InputObject)
 			if (touch and changed == pointerInput) or (not touch and changed.UserInputType == Enum.UserInputType.MouseMovement) then
 				send("pointermove", changed)

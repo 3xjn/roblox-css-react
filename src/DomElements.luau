@@ -1,3 +1,4 @@
+--!optimize 2
 --!strict
 -- Mounted renderer targets, never structural DOM guesses. The source prototype
 -- view has unbound methods; the legacy typed native view has explicit free calls.
@@ -265,9 +266,11 @@ function DomElements.bindEvent(element: any, kind: string, callback: (any) -> ()
 	events.addEventListener(element, kind, listener, false)
 	return function() events.removeEventListener(element, kind, listener, false) end
 end
-function DomElements.beginPointer(element: any, input: InputObject)
+function DomElements.beginPointer(element: any, input: InputObject): boolean
 	local pointer = assert(live(element).options).pointer
-	if pointer then pointer.begin(element, input) end
+	if not pointer then return false end
+	pointer.begin(element, input)
+	return true
 end
 local methods: { [string]: any } = {}
 local getters: { [string]: any } = {}

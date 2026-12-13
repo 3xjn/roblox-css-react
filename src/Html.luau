@@ -1,3 +1,4 @@
+--!optimize 2
 --!strict
 local StyleObjects = require(script.Parent.StyleObjects)
 local SourceType = require(script.Parent.SourceType)
@@ -662,8 +663,9 @@ function Html.toHostProps(props: Props?, tag: string?, environment: Props?): Pro
 						if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 							local pos = input.Position
 							local pointerType = if input.UserInputType == Enum.UserInputType.Touch then "touch" else "mouse"
-							if boundary and not Nulls.isNullish(eventHandlers.onPointerDown) then DomElements.beginPointer(boundary.element, input) end
-							callHandler(eventHandlers.onPointerDown, makeEvt("pointerdown", pos.X, pos.Y, pointerType))
+							if wanted("onPointerDown") and not (boundary and DomElements.beginPointer(boundary.element, input)) then
+								callHandler(eventHandlers.onPointerDown, makeEvt("pointerdown", pos.X, pos.Y, pointerType))
+							end
 							callHandler(eventHandlers.onMouseDown, makeEvt("mousedown", pos.X, pos.Y))
 							if not target:IsA("GuiButton") then
 								callHandler(eventHandlers.onClick, makeEvt("click", pos.X, pos.Y))
