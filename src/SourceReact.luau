@@ -505,7 +505,18 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
    -- Keep a deterministic prefix of the smallest field groups. A later
    -- narrow reader can displace a broad one before mounting. A rejected
    -- group cannot move up the ranking as more readers register.
-   local index,slots=1,#fields
+   -- Overlapping readers depend on the same provider fields. Limit
+   -- distinct names as well as the total size of all subscriber packets.
+   local seen: {[string]: boolean}={}
+   local distinct,slots=0,0
+   local function fits(keys: {string}): boolean
+    slots+=#keys
+    for _,key in keys do
+     if not seen[key] then seen[key]=true;distinct+=1 end
+    end
+    return distinct<=32 and slots<=64
+   end
+   local index=1
    for _,entry in groups do
     local other=entry.keys
     if #fields<#other then break end
@@ -517,13 +528,12 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
      if before==nil then return entry end
      if before then break end
     end
-    slots+=#other
+    if not fits(other) then return nil end
     index+=1
    end
-   if slots>32 or index>8 then return nil end
+   if index>8 or not fits(fields) then return nil end
    for i=index,#groups do
-    slots+=#groups[i].keys
-    if slots>32 or i>=8 then
+    if i>=8 or not fits(groups[i].keys) then
      for j=#groups,i,-1 do
       local removed=groups[j]
       removed.read=fullRead
