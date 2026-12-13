@@ -1411,6 +1411,33 @@ function Operations.registerNamespace(value: any, name: string): () -> ()
 	end
 end
 local objectFields: { [any]: any }, functionFields: { [any]: any }, arrayFields: { [any]: any } = {}, {}, {}
+-- A compiled pattern shares names and exclusions only. Re-check the receiver
+-- on every invocation because descriptors and prototypes can change in place.
+function Operations.readPattern(names: {string}, rest: boolean): (any) -> ...any
+	local keys = table.clone(names)
+	local excluded, ordinary = {}, true
+	for _, key in keys do
+		excluded[key] = true
+		if objectFields[key] ~= nil then ordinary = false end
+	end
+	local count = #keys + (if rest then 1 else 0)
+	return function(value: any): ...any
+		Operations.requireObject(value)
+		local result = table.create(count)
+		if ordinary and Records.isPlain(value) and not nativeObjects[value] then
+			for index, key in keys do result[index] = rawget(value, key) end
+			if rest then
+				local tail = Operations.object()
+				Records.copyData(tail, value, excluded)
+				result[count] = tail
+			end
+		else
+			for index, key in keys do result[index] = Operations.get(value, key) end
+			if rest then result[count] = Operations.objectRest(value, keys) end
+		end
+		return table.unpack(result, 1, count)
+	end
+end
 local stringFields: { [any]: any }, numberFields: { [any]: any }, booleanFields: { [any]: any }, symbolFields: { [any]: any } = {}, {}, {}, {}
 method(objectFields, "toString", 0, function(receiver: any): string
 	local tag = kind(receiver)

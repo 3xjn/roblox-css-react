@@ -6,6 +6,27 @@ local records = require(runtime.Records)
 local arrays = require(runtime.Arrays)
 local props = ops.object()
 do
+	local read = ops.readPattern({"a","missing","a"},true)
+	local obj = ops.object()
+	ops.define(obj,"a",false)
+	ops.define(obj,"extra",nil)
+	local values = table.pack(read(obj))
+	assert(values.n == 4 and values[1] == false and values[2] == nil and values[3] == false)
+	assert(records.hasOwn(values[4],"extra") and not records.hasOwn(values[4],"a"))
+	ops.define(obj,"a",12)
+	assert(read(obj) == 12)
+	local calls = 0
+	ops.defineAccessor(obj,"a",ops.functionValue(function()
+		calls += 1
+		return calls
+	end,"get",0,"method"),nil,true,true)
+	local first, _, last, tail = read(obj)
+	assert(first == 1 and last == 2 and calls == 2 and tail ~= values[4])
+	local inherited = ops.readPattern({"constructor","toString","missing"},false)
+	assert(inherited(props) == ops.get(props,"constructor"))
+	assert(not pcall(read,nil))
+end
+do
 	local html = require(runtime.Html)
 	local fake = {createElement = function(tag, config) return {type=tag, props=config} end}
 	local create = html.create(fake, nil, {sourceElements=true})
