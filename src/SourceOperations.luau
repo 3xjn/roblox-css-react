@@ -924,11 +924,13 @@ end
 
 -- The wrapper retains its adapter. Weak registry edges never retain a realm.
 local dependencyHooks: {[any]: any} = setmetatable({}, {__mode = "kv"}) :: any
-function Operations.dependencyHook(invoke: any): any
+local closureHooks: {[any]: any} = setmetatable({}, {__mode = "kv"}) :: any
+function Operations.dependencyHook(invoke: any, acceptsClosure: boolean?): any
 	local function hook(callback: any, deps: any): any
 		return invoke(callback, deps, nil)
 	end
 	dependencyHooks[hook] = invoke
+	if acceptsClosure then closureHooks[hook] = invoke end
 	return hook
 end
 
@@ -941,6 +943,19 @@ function Operations.callWithArray(fn: any, receiver: any, first: any, values: an
 		return (hook(first, values, count))
 	end
 	return Operations.callSlots(fn, receiver, 2, first, Arrays.literal(values, count))
+end
+
+-- A fresh inline arrow has no source identity until it escapes. Only memo
+-- and effect gateways consume its body directly. Recheck the target after
+-- argument evaluation, including adapters installed by a dependency read.
+function Operations.callWithClosure(fn: any, receiver: any, body: any, values: any, count: number, length: number, guard: string?): any
+	local hook = closureHooks[fn]
+	if hook and not nativeCalls[fn] and not nativeObjects[fn] then
+		return (hook(body, values, count, true))
+	end
+	local callback = Operations.functionSlots(body, "", length, "arrow")
+	if guard then sourceFunctions[callback].nullReturn = guard end
+	return Operations.callWithArray(fn, receiver, callback, values, count)
 end
 
 -- The source React protocol compares the shared prefix with Object.is.

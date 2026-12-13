@@ -147,13 +147,14 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
    publicTags[name]=symbol;nativeTags[symbol]=react[name]
   end
  end
- local function gateway(callback: any, transform: any?, after: any?): any
+ local function gateway(callback: any, transform: any?, after: any?, direct: boolean?): any
   assert(not closed,'Source React runtime is destroyed')
   local box: any={callback=callback,transform=transform,after=after}
   boxes[box]=true
   local wrapped=function(...: any): any
    if box.callback==nil then return nil end
    local result=if box.transform then invoke(box.callback,(box.transform :: any)(packet(...)))
+    elseif direct then box.callback(nil,nil,...)
     else Operations.invokeHook(box.callback,...)
    return if box.after then (box.after :: any)(result) else result
   end
@@ -471,15 +472,18 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
  end
  for _,name in {'useMemo','useEffect','useLayoutEffect','useInsertionEffect'} do
   local hook=react[name]
-  if type(hook)=='function' then source[name]=Operations.dependencyHook(function(callback: any,deps: any,count: number?): any
-   if name=='useMemo' then return (hook :: any)(gateway(callback),dependencies(deps,true,count)) end
+  if type(hook)=='function' then source[name]=Operations.dependencyHook(function(callback: any,deps: any,count: number?,direct: boolean?): any
+   if name=='useMemo' then return (hook :: any)(gateway(callback,nil,nil,direct),dependencies(deps,true,count)) end
+   -- Luau may share a capture-free body. Each arrow evaluation still
+   -- supplies its own effect and cleanup lifetime to the native hook.
+   if direct then return (hook :: any)(gateway(callback,nil,wrapCleanup,true),dependencies(deps,false,count)) end
    local wrapped=effectGateways[callback]
    if not wrapped then
     wrapped=gateway(callback,nil,wrapCleanup)
     if type(callback)=='function' then effectGateways[callback]=wrapped end
    end
    return (hook :: any)(wrapped,dependencies(deps,false,count))
-  end) end
+  end,true) end
  end
  if type(source.useInsertionEffect)~='function' and type(source.useLayoutEffect)=='function' then
   source.useInsertionEffect=source.useLayoutEffect

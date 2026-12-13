@@ -123,6 +123,51 @@ do
 	bridge.destroy()
 end
 do
+	local calls, cleanups = 0, 0
+	local bridge = require(runtime.SourceReact).create({
+		useRef=function() return {} end,
+		useLayoutEffect=function() end,
+		useMemo=function(callback) return callback(7,nil) end,
+		useEffect=function(callback) return callback end,
+		useCallback=function(callback) return callback end,
+	},nil,nil)
+	local function body(receiver,target,x,y)
+		assert(receiver==nil and target==nil and x==7 and y==nil)
+		calls+=1
+		return false
+	end
+	local hooks = bridge.react
+	local vector = {1,nil,false}
+	assert(ops.callWithClosure(hooks.useMemo,hooks,body,vector,3,2)==false and calls==1)
+	assert(not arrays.owns(vector))
+	local function effect()
+		calls+=1
+		return ops.functionSlots(function() cleanups+=1 end,"",0,"arrow")
+	end
+	local first = ops.callWithClosure(hooks.useEffect,hooks,effect,{},0,0)
+	local second = ops.callWithClosure(hooks.useEffect,hooks,effect,{},0,0)
+	assert(first~=second and calls==1)
+	first()()
+	assert(calls==2 and cleanups==1)
+	local a = ops.callWithClosure(hooks.useCallback,hooks,body,{},0,2)
+	local b = ops.callWithClosure(hooks.useCallback,hooks,body,{},0,2)
+	assert(a~=b and ops.get(a,"length")==2 and ops.get(a,"name")=="" and ops.get(a,"prototype")==nil)
+	assert(ops.callSlots(a,hooks,2,7,nil)==false and calls==3)
+	local function observe(owner,callback,list)
+		assert(owner==hooks and arrays.owns(list) and arrays.length(list)==2 and arrays.has(list,1))
+		assert(ops.get(callback,"length")==0 and require(runtime.SourceFunctionStates)[callback].nullReturn=="always")
+		return callback
+	end
+	local custom = ops.functionSlots(function(owner,_,callback,list) return observe(owner,callback,list) end,"",2,"method")
+	local function nothing() return require(runtime.Nulls).value end
+	local escaped = ops.callWithClosure(custom,hooks,nothing,{1},2,0,"always")
+	local release = ops.registerCall(hooks.useMemo,function(_,owner,args) return observe(owner,args[1],args[2]) end)
+	assert(ops.callWithClosure(hooks.useMemo,hooks,nothing,{1},2,0,"always")~=escaped)
+	release()
+	bridge.destroy()
+	assert(second()==nil and calls==3 and not pcall(ops.callWithClosure,hooks.useMemo,hooks,body,{},0,2))
+end
+do
 	local wrapped, calls, cleaned = nil, 0, {}
 	local bridge = require(runtime.SourceReact).create({
 		useRef=function() return {} end,
