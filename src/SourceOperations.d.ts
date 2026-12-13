@@ -82,6 +82,7 @@ export interface Provider {
  readonly initialize:(binding:Binding,value:unknown)=>unknown;
  readonly read:(binding:Binding)=>unknown;
  readonly write:(binding:Binding,value:unknown)=>unknown;
+ readonly unpackFixed:(value:unknown,count:number)=>LuaTuple<unknown[]>;
  readonly iterator:(value:unknown)=>Iterator;
  readonly next:(iterator:Iterator)=>unknown;
  readonly iteratorRest:(iterator:Iterator)=>unknown[];
@@ -150,6 +151,7 @@ export declare const binding:Provider['binding'];
 export declare const initialize:Provider['initialize'];
 export declare const read:Provider['read'];
 export declare const write:Provider['write'];
+export declare const unpackFixed:Provider['unpackFixed'];
 export declare const iterator:Provider['iterator'];
 export declare const next:Provider['next'];
 export declare const iteratorRest:Provider['iteratorRest'];

@@ -1084,6 +1084,20 @@ function Operations.close(cursor: any, abrupt: boolean?)
 		if abrupt then pcall(cursor.generator.close) else cursor.generator.close() end
 	end
 end
+-- Only used for immutable bindings with no defaults, rest or nested reads.
+-- The built-in array iterator reads the same consecutive raw slots. Any
+-- custom iterator (even an explicitly undefined one) takes the normal path.
+function Operations.unpackFixed(value: any, count: number): ...any
+	if Arrays.owns(value) and not nativeObjects[value]
+		and not Arrays.hasProperty(value, Symbols.Symbol.iterator) and Arrays.length(value) >= count then
+		return table.unpack(value, 1, count)
+	end
+	local cursor = Operations.iterator(value)
+	local result = table.create(count)
+	for i = 1, count do result[i] = Operations.next(cursor) end
+	Operations.close(cursor)
+	return table.unpack(result, 1, count)
+end
 function Operations.iteratorRest(cursor: any): any
 	local result = Arrays.adopt({}, 0)
 	while not cursor.done do

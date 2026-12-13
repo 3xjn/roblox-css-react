@@ -94,6 +94,29 @@ ops.set(inherited, "other", 3)
 ops.set(props, "__proto__", inherited)
 assert(ops.get(props, "other") == 3 and #ops.keys(props) == 4)
 local list = arrays.adopt({[1] = "a", [3] = "c"}, 4, {0, 2, 3})
+do
+	local slots = table.pack(ops.unpackFixed(list, 4))
+	assert(slots.n == 4 and slots[1] == "a" and slots[2] == nil and slots[3] == "c" and slots[4] == nil)
+	local short = table.pack(ops.unpackFixed(arrays.adopt({false}, 1), 2))
+	assert(short.n == 2 and short[1] == false and short[2] == nil)
+	local symbol = require(runtime.SourceSymbols).Symbol.iterator
+	local source = arrays.adopt({3,4},2)
+	local cursor = ops.object()
+	local calls, closes = 0, 0
+	ops.define(cursor,"next",ops.registerNative(function()
+		calls += 1
+		return records.adopt({value = calls + 8, done = false}, {"value","done"})
+	end,"free"))
+	ops.define(cursor,"return",ops.registerNative(function()
+		closes += 1
+		return ops.object()
+	end,"free"))
+	arrays.defineProperty(source,symbol,ops.registerNative(function() return cursor end,"free"))
+	local first, second = ops.unpackFixed(source,2)
+	assert(first == 9 and second == 10 and calls == 2 and closes == 1)
+	arrays.defineProperty(source,symbol,nil)
+	assert(not pcall(ops.unpackFixed,source,2))
+end
 assert(ops.get(list, 0) == "a" and ops.get(list, 1) == nil and ops.get(list, 2) == "c")
 assert(ops.get(list, 3) == nil and arrays.has(list, 3))
 local method = ops.registerNative(function(self, ...) return self, select("#", ...) end, "method", "count", 0)
