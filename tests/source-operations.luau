@@ -627,6 +627,40 @@ do
 	assert(run().new=="3" and run().new=="3" and reads==2 and calls==7)
 end
 do
+	-- Interleaved consumers can reuse an older proof, but each result must
+	-- be independent and a changed mapper must invalidate every affected hit.
+	local runs = 0
+	local project = ops.recordBuilder(ops,function(o,_,_,a,b)
+		runs += 1
+		local out = o.object()
+		o.set(out,"id",o.get(a,"id"))
+		o.set(out,"flag",o.get(b,"flag"))
+		return out
+	end)
+	local first, second = ops.object(),ops.object()
+	ops.define(first,"flag",true)
+	ops.define(second,"flag",false)
+	local function read(id, options)
+		return project(nil,nil,records.adopt({id=id},{"id"}),options)
+	end
+	local original = read(1,first)
+	ops.set(original,"flag",false)
+	assert(not read(1,second).flag and read(1,first).flag and runs == 2)
+	for id=2,7 do assert(read(id,first).id == id) end
+	assert(read(1,first).flag and runs == 8)
+	read(8,first)
+	assert(read(1,first).flag and runs == 9)
+	assert(not read(1,second).flag and runs == 10, "oldest proof was not evicted")
+	ops.set(first,"flag",false)
+	assert(not read(1,first).flag and runs == 11)
+	local reads = 0
+	ops.defineAccessor(first,"flag",ops.functionSlots(function()
+		reads += 1
+		return reads == 1
+	end,"get",0,"method"),nil,true,true)
+	assert(read(1,first).flag and not read(1,first).flag and reads == 2 and runs == 13)
+end
+do
 	local executions, effects = 0,0
 	local left, right = ops.object(),ops.object()
 	ops.define(left,"a",false)

@@ -31,7 +31,9 @@ local function intrinsicObject(deps: any): boolean
 end
 
 return function(ops: any, body: any, pure: any, ordinary: any, assign: any, mapping: any): any
-	local saved: any = nil
+	-- A module-level builder is shared by interleaved consumers. Keep a
+	-- bounded working set and revalidate each invocation's own proof.
+	local recent: {any} = {}
 	local function matches(last: any,a: any,b: any): boolean
 		if not Objects.is(b,last.b) or not Records.sameData(a,last.left,sameField)
 			or (last.right and not Records.sameData(b,last.right,Objects.is)) then return false end
@@ -51,10 +53,15 @@ return function(ops: any, body: any, pure: any, ordinary: any, assign: any, mapp
 		if not ops.isPlain(a) or rawequal(a,b) or not (ops.isPlain(b) or scalar(b)) then
 			return body(ops, receiver, target, a, b)
 		end
-		local last = saved
-		if last and matches(last,a,b) then
-			if witness then witness.saved=last end
-			return copy(last.result)
+		for index,last in recent do
+			if matches(last,a,b) then
+				if index > 1 then
+					table.remove(recent,index)
+					table.insert(recent,1,last)
+				end
+				if witness then witness.saved=last end
+				return copy(last.result)
+			end
 		end
 		local eligible, output, calls = true, nil :: any, {}
 		local deps: any, mapped: any = nil, nil
@@ -172,14 +179,16 @@ return function(ops: any, body: any, pure: any, ordinary: any, assign: any, mapp
 		end})
 		local result = body(trace,receiver,target,a,b)
 		if eligible and output and rawequal(output,result) and ops.isPlain(result) then
-			saved = {b=b,left=copy(a),right=if scalar(b) then nil else copy(b),
+			local saved = {b=b,left=copy(a),right=if scalar(b) then nil else copy(b),
 				calls=calls,result=copy(result),deps=deps,mapped=mapped}
+			if #recent == 8 then table.remove(recent) end
+			table.insert(recent,1,saved)
 			if witness then witness.saved=saved end
 		end
 		return result
 	end
 	-- A render proof must retain its own invocation's reads even if another
-	-- instance overwrites this builder's one-entry cache.
+	-- instance evicts it from the builder's working set.
 	local function observed(a: any,b: any): (any, any)
 		local witness: any={}
 		local result=run(nil,nil,a,b,witness)

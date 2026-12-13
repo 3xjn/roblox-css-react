@@ -174,6 +174,12 @@ local ok, reason = pcall(function()
 		root:render(bridge.nativeElement(nested,{value=wrap({data=data}),children=child}))
 	end
 	update("one")
+	-- Evict the builder's entry between renders. Its subscriber must
+	-- still validate the original inputs, independently of other callers.
+	for i=1,12 do
+		local other=record({title=tostring(i),items=ops.array({},0)})
+		assert(ops.callSlots(build,nil,2,other,mapping).title==tostring(i))
+	end
 	update("one")
 	update("one")
 	assert(passes==1 and last=="one","opaque input caused a render: "..passes)
