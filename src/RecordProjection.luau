@@ -57,6 +57,20 @@ return function(ops: any, body: any, pure: any, ordinary: any): any
 				output = ops.object(parent)
 				return output
 			end,
+			readEntries = function(owner: any, predicate: any?)
+				local step = ops.readEntries(owner, predicate)
+				if not eligible or predicate ~= nil or not input(owner) then
+					eligible = false
+					return step
+				end
+				return function()
+					local key, value = step()
+					-- Same alias guard as an explicit indexed read. The key
+					-- list is stable, but values must be read one at a time.
+					if rawequal(value, a) then eligible = false end
+					return key, value
+				end
+			end,
 			keys = function(owner: any)
 				if not input(owner) then eligible = false end
 				return ops.keys(owner)

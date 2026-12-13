@@ -472,8 +472,10 @@ function Operations.get(receiver: any, key: any): any
 		if rawget(capability, "liveField") == name then return receiver[name] end
 	elseif name == "length" and Arrays.owns(receiver) then
 		return Arrays.length(receiver)
-	elseif type(name) == "string" and objectFields[name] == nil then
-		local plain, field = Records.readPlain(receiver, name)
+	elseif type(name) == "string" and name ~= "__proto__" then
+		-- The default prototype's methods are fixed data properties. An
+		-- explicit undefined in the ledger still shadows the inherited value.
+		local plain, field = Records.readPlain(receiver, name, objectFields[name])
 		if plain then return field end
 	end
 	if capability and rawget(capability, "get") == frozenField then
@@ -971,8 +973,11 @@ function Operations.readEntries(record: any, predicate: any?): any
 		while index < #keys do
 			index += 1
 			local key = keys[index]
-			local value = if not nativeObjects[record] and Records.isPlain(record) then rawget(record,key) else nil
-			if value == nil then value = Operations.get(record,key) end
+			local plain, value = false, nil :: any
+			if not nativeObjects[record] and key ~= "__proto__" then
+				plain, value = Records.readPlain(record, key, objectFields[key])
+			end
+			if not plain then value = Operations.get(record,key) end
 			if predicate == nil then return key, value end
 			-- Only the compiler-certified string/typeof projection has this
 			-- cache. Recheck the active ABI after every arbitrary loop body.

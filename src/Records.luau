@@ -164,11 +164,11 @@ function Records.isPlain(value: any): boolean
 end
 -- The shared metatable proves default prototype and data-only storage.
 -- Native writes outside the ledger do not create source properties.
-function Records.readPlain(value: any, key: string): (boolean, any)
+function Records.readPlain(value: any, key: string, inherited: any?): (boolean, any)
 	if getmetatable(value) ~= recordMetatable then return false, nil end
 	local state = metadata[value]
 	if not state then return false, nil end
-	return true, if state.present[key] then rawget(value, key) else nil
+	return true, if state.present[key] then rawget(value, key) else inherited
 end
 -- Caller has checked the ordinary shape and excluded inherited names.
 function Records.readPlainPattern(value: any, keys: {string}, result: {any})
@@ -457,9 +457,18 @@ function Records.adopt(record: any, keys: { any }): any
 	end
 	return Records.finish(state, record)
 end
--- Internal, non-escaping name snapshot for a proven ordinary record.
+-- A shared order is immutable until the writer detaches. Iterators can
+-- keep the old snapshot across a deletion without keeping the owner alive.
+local iterationOrders: { [{Entry}]: {string} } = setmetatable({}, {__mode="k"}) :: any
 function Records.iterationKeys(record: any): { string }
-	return ordered(ledger(record))
+	local state = ledger(record)
+	if not state.shared then return ordered(state) end
+	local snapshot = iterationOrders[state.order]
+	if not snapshot then
+		snapshot = table.freeze(ordered(state))
+		iterationOrders[state.order] = snapshot
+	end
+	return snapshot
 end
 function Records.keys(record: any): { string }
 	if Arrays.owns(record) then
