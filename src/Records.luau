@@ -3,7 +3,7 @@
 
 -- Ordinary own data properties; the record remains the application's table.
 -- Only presence/order live in weak metadata. Reads do not allocate wrappers.
-type Entry = { key: any, index: number, captured: boolean?, value: any, rawKey: any, getter: (() -> any)? }
+type Entry = { key: any, captured: boolean?, value: any, rawKey: any, getter: (() -> any)? }
 type Ledger = { order: { Entry }, present: { [any]: Entry }, shared: boolean? }
 local Records = {}
 local Arrays = require(script.Parent.Arrays)
@@ -80,22 +80,17 @@ local function construction(token: any): Ledger
 	assert(constructions[token], "Record construction is absent or already finished")
 	return token
 end
--- Literal shapes share keys, never values. A structural write must also
--- detach entries because deletion renumbers all following positions.
+-- Finished entries contain only keys. Positions belong to the order vector,
+-- so appending or deleting never mutates a shared entry.
 local function detach(state: Ledger)
 	if not state.shared then return end
-	local order, present = table.create(#state.order), {}
-	for i, entry in state.order do
-		local own = table.clone(entry)
-		order[i], present[entry.key] = own, own
-	end
-	state.order, state.present, state.shared = order, present, nil
+	state.order, state.present, state.shared = table.clone(state.order), table.clone(state.present), nil
 end
 local function append(state: Ledger, key: any): Entry
 	local entry = state.present[key]
 	if not entry then
 		detach(state)
-		local created: Entry = { key = key, index = #state.order + 1, value = nil, rawKey = nil }
+		local created: Entry = { key = key, value = nil, rawKey = nil }
 		entry = created
 		state.present[key] = entry
 		table.insert(state.order, entry)
@@ -190,8 +185,17 @@ end
 -- copy order. Enumeration orders indices and symbols when the result is read.
 -- Walk presence entries (not raw values) to preserve explicit undefined.
 function Records.copyData(target: any, source: any, skip: any?, stringsOnly: boolean?)
-	local state = ledger(target)
-	for _, entry in ledger(source).order do
+	local state, input = ledger(target), ledger(source)
+	if not skip and not stringsOnly and #state.order == 0 and #input.order > 0 then
+		-- Publish the shared layout only after all value writes succeed.
+		for _, entry in input.order do
+			rawset(target, entry.key, rawget(source, entry.key))
+		end
+		state.order, state.present = input.order, input.present
+		state.shared, input.shared = true, true
+		return
+	end
+	for _, entry in input.order do
 		local key = entry.key
 		if (not stringsOnly or type(key) == "string") and (not skip or not skip[key]) then
 			append(state, key)
@@ -366,7 +370,7 @@ function Records.finish(token: Ledger, record: any): any
 	for _, entry in state.order do
 		rawset(record, entry.key, entry.value)
 		-- Metadata must not retain user values, including values pointing back
-		-- at this record. Finished ledgers contain only keys and positions.
+		-- at this record. Finished ledgers contain only keys.
 		entry.captured, entry.value, entry.rawKey = nil, nil, nil
 	end
 	constructions[token] = nil
@@ -476,10 +480,7 @@ function Records.remove(record: any, key: any): boolean
 		rawset(record, normalized, nil)
 		detach(state)
 		state.present[normalized] = nil
-		table.remove(state.order, entry.index)
-		for position = entry.index, #state.order do
-			state.order[position].index = position
-		end
+		table.remove(state.order, assert(table.find(state.order, entry)))
 	end
 	return true
 end

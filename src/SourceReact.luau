@@ -36,6 +36,8 @@ local function attach(value: any, token: any, state: any)
  setmetatable(value,meta)
 end
 function Bridge.info(element: any): any return info(element,infoToken) end
+local elementRecord=Records.literalShape({'$$typeof','type','key','ref','props'})
+local skipRef=table.freeze({ref=true})
 local function nativeProps(value: any): any
  if Records.owns(value) then return value end
  local exact=info(value,propsToken)
@@ -337,7 +339,7 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
   if takesNativeRef(tag) then config.ref=refValue(ref) end
   local element=host(component(tag),config)
   local resolvedRef=if ref==nil then Nulls.value else ref
-  local projection=Records.adopt({['$$typeof']=Symbols.Symbol['for']('react.transitional.element'),type=tag,key=key,ref=resolvedRef,props=props},{'$$typeof','type','key','ref','props'})
+  local projection=elementRecord({['$$typeof']=Symbols.Symbol['for']('react.transitional.element'),type=tag,key=key,ref=resolvedRef,props=props})
   if development then
    if not Nulls.isNull(key) and key~='' then
     local getter=Operations.functionValue(function(): any return nil end,'warnAboutAccessingKey',0,'method')
@@ -430,7 +432,9 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
    local props=nativeProps(args[1])
    if Operations.binary('in','ref',props) then
     local without=Operations.object()
-    for _,name in Operations.keys(props) do if name~='ref' then Operations.define(without,name,Operations.get(props,name)) end end
+    if not Operations.copyPlain(without,props,skipRef,true) then
+     for _,name in Operations.keys(props) do if name~='ref' then Operations.define(without,name,Operations.get(props,name)) end end
+    end
     props=without
    end
    Arrays.set(args,0,props)

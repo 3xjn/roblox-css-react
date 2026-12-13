@@ -6,6 +6,36 @@ local records = require(runtime.Records)
 local arrays = require(runtime.Arrays)
 local props = ops.object()
 do
+	local namespace = table.freeze(records.adopt({flag=false, count=3}, {"flag","count","toString"}))
+	local release = ops.registerNamespace(namespace, "test")
+	local releaseAgain = ops.registerNamespace(namespace, "test")
+	assert(ops.get(namespace, "flag") == false and ops.get(namespace, "count") == 3)
+	assert(ops.get(namespace, "toString") == nil and type(ops.get(namespace, "hasOwnProperty")) == "function")
+	release()
+	assert(ops.get(namespace, "count") == 3)
+	releaseAgain()
+	local clear = ops.registerObject(namespace, {
+		hasOwn=function() return true end,
+		get=function() return "replacement" end,
+		ownKeys=function() return {} end,
+		enumerable=function() return true end,
+	})
+	assert(ops.get(namespace,"count") == "replacement")
+	clear()
+	local untracked = records.adopt({visible=1}, {"visible"})
+	rawset(untracked, "hidden", 42)
+	local close = ops.registerNamespace(table.freeze(untracked), "untracked")
+	assert(ops.get(untracked, "visible") == 1 and ops.get(untracked, "hidden") == nil)
+	close()
+	local host = {}
+	local releaseHost = ops.registerObject(host, setmetatable({
+		hasOwn=function() return false end,
+		prototype=function() return nil end,
+	}, {__index=function(_, key) error("Unowned field probed " .. key) end}))
+	assert(ops.get(host, "absent") == nil)
+	releaseHost()
+end
+do
 	local functions=require(runtime.FunctionValues)
 	local states=require(runtime.SourceFunctionStates)
 	local function body(receiver,target,...)
@@ -65,6 +95,32 @@ do
 	assert(ops.binary("+","",object)=="add")
 	ops.set(input,"value",object)
 	assert(run()=="1%" and run()=="2%" and calls==4)
+end
+do
+	local bridgeModule = require(runtime.SourceReact)
+	local render
+	local bridge = bridgeModule.create({
+		forwardRef=function(callback) render=callback return {} end,
+	},function(tag, props) return {type=tag, props=props} end,function(element) return element end)
+	local tag = bridge.react.forwardRef(function(props, ref)
+		assert(ref == 42 and not records.hasOwn(props, "ref"))
+		return props
+	end)
+	local input = records.adopt({ref=1, label="keep"}, {"ref","label","missing"})
+	local symbol = require(runtime.SourceSymbols).Symbol("omit")
+	ops.define(input,symbol,true)
+	local props = render(input,42)
+	assert(props.label=="keep" and records.hasOwn(props,"missing") and not records.hasOwn(props,symbol))
+	assert(input.ref==1 and ops.get(input,symbol))
+	local reads = 0
+	ops.defineAccessor(input,"live",ops.functionSlots(function() reads+=1 return 7 end,"",0,"method"),nil,true,true)
+	assert(render(input,42).live==7 and reads==1)
+	local a = bridgeModule.info(bridge.react.createElement(tag, nil)).projection
+	local b = bridgeModule.info(bridge.react.createElement(tag, nil)).projection
+	assert(a~=b and a.type==tag and b.type==tag and a.props~=b.props)
+	ops.remove(a,"ref")
+	assert(records.hasOwn(b,"ref") and table.concat(records.ownKeys(b),",")=="$$typeof,type,key,ref,props")
+	bridge.destroy()
 end
 do
 	local wrapped, calls, cleaned = nil, 0, {}
@@ -431,6 +487,32 @@ do
 	assert(table.concat(records.ownKeys(second), ",") == "x,a")
 	assert(table.concat(records.ownKeys(make({})), ",") == "x,a,y")
 	assert(not pcall(make, {other=true}))
+end
+do
+	local symbol = require(runtime.SourceSymbols).Symbol("copy")
+	local source, left, right = ops.object(), ops.object(), ops.object()
+	ops.define(source, "first", 1)
+	ops.define(source, "empty", nil)
+	ops.define(source, symbol, false)
+	ops.define(source, "last", 3)
+	assert(ops.copyPlain(left, source) and ops.copyPlain(right, left))
+	ops.define(left, "first", 2)
+	ops.define(source, "extra", 4)
+	ops.remove(source, "empty")
+	ops.remove(left, "first")
+	ops.remove(left, symbol)
+	ops.remove(right, "last")
+	ops.define(right, "last", 5)
+	assert(source.first == 1 and source.last == 3 and ops.get(source, symbol) == false)
+	assert(not records.hasOwn(source, "empty") and records.hasOwn(left, "empty"))
+	assert(table.concat(records.ownKeys(left), ",") == "empty,last")
+	local keys = records.ownKeys(right)
+	assert(#keys == 4 and keys[1] == "first" and keys[2] == "empty" and keys[3] == "last" and keys[4] == symbol)
+	assert(right.first == 1 and right.last == 5 and ops.get(right, symbol) == false)
+	assert(not records.hasOwn(right, "extra") and not records.hasOwn(left, "extra"))
+	local filtered = ops.object()
+	assert(ops.copyPlain(filtered, right, {first=true}, true))
+	assert(table.concat(records.ownKeys(filtered), ",") == "empty,last")
 end
 local equality = {__eq = function() error("Host equality invoked") end}
 assert(not ops.strictEqual(setmetatable({}, equality), setmetatable({}, equality)))

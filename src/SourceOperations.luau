@@ -450,6 +450,11 @@ local function keyOf(value: any): any
 	return if kind(primitive) == "symbol" then primitive else Operations.string(primitive)
 end
 Operations.key = keyOf
+-- This getter identifies a namespace whose raw fields were verified at
+-- registration. Releasing its last lease removes the proof with the schema.
+local function frozenField(owner: any, key: any, _receiver: any): any
+	return rawget(owner, key)
+end
 function Operations.get(receiver: any, key: any): any
 	assert(not Nulls.isNullish(receiver), "TypeError: cannot read a property of null or undefined")
 	if type(key) == "number" and key >= 0 and key < 4294967295 and key % 1 == 0
@@ -458,6 +463,11 @@ function Operations.get(receiver: any, key: any): any
 	end
 	local name = if type(key) == "string" then key else keyOf(key)
 	local capability = nativeObjects[receiver]
+	if capability and rawget(capability, "get") == frozenField then
+		local field = rawget(receiver, name)
+		if field ~= nil then return field end
+		-- Explicit undefined can shadow a prototype member.
+	end
 	-- Registered namespace, ref and DOM reads already have an own-property
 	-- protocol. Only build the cycle guard for a prototype walk.
 	if capability and capability.hasOwn(receiver, name) then return readOwn(receiver, name, receiver) end
@@ -1588,9 +1598,18 @@ function Operations.registerNamespace(value: any, name: string): () -> ()
 		assert(nativeObjects[value] == owner.schema, "Native namespace schema ownership changed")
 		owner.leases += 1
 	else
+		local direct = table.isfrozen(value) and Records.isPlain(value)
+		if direct then
+			for key in next, value do
+				if type(key) ~= "string" or not Records.hasOwn(value, key) then
+					direct = false
+					break
+				end
+			end
+		end
 		local schema: NativeObject = {
 		hasOwn = function(owner, key) return if Records.owns(owner) then Records.hasOwn(owner, key) else rawget(owner, key) ~= nil end,
-		get = function(owner, key, _receiver) return rawget(owner, key) end,
+		get = if direct then frozenField else function(owner, key, _receiver) return rawget(owner, key) end,
 		ownKeys = function(owner) return if Records.owns(owner) then Records.keys(owner) else namesOf(owner) end,
 		enumerable = function() return true end,
 		}
