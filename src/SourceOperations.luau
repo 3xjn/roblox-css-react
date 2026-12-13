@@ -231,6 +231,10 @@ function Operations.call(callback: any, receiver: any, args: any): any
 	if invoke then return invoke(callback, receiver, args) end
 	local capability = nativeObjects[callback]
 	if capability and capability.call then return capability.call(callback, receiver, args) end
+	-- A source function already has a checked receiver ABI and an evaluated
+	-- argument packet. Avoid creating another reference and two thunks.
+	local source = sourceFunctions[callback]
+	if source then return source.dispatch(receiver, args) end
 	assert(type(callback) == "function", "TypeError: source call target is not callable")
 	return Functions.invokeChecked(
 		Functions.reference(receiver, function() return callback end, "dynamic", false),
@@ -250,6 +254,7 @@ function Operations.functionValue(callback: any, name: string, length: number, f
 	end
 	Functions.named(value, name, length, form == "method" or form == "asyncMethod")
 	Functions.source(value, dispatch, state.properties)
+	state.dispatch = dispatch
 	sourceFunctions[value] = state
 	Records.setReceiver(state.properties, value)
 	Records.defineDescriptor(state.properties, "length", { kind = "data", value = length, writable = false, enumerable = false, configurable = true })
@@ -308,6 +313,7 @@ function Operations.toPrimitive(value: any, hint: string?): any
 	error("TypeError: cannot convert source object to a primitive", 2)
 end
 local function keyOf(value: any): any
+	if type(value) == "string" then return value end
 	local primitive = Operations.toPrimitive(value, "string")
 	return if kind(primitive) == "symbol" then primitive else Operations.string(primitive)
 end
@@ -315,6 +321,24 @@ Operations.key = keyOf
 function Operations.get(receiver: any, key: any): any
 	assert(not Nulls.isNullish(receiver), "TypeError: cannot read a property of null or undefined")
 	local name = keyOf(key)
+	if type(receiver) == "string" and name ~= "length" then
+		local methods = nativeObjects[stringPrototype]
+		if methods and methods.hasOwn(stringPrototype, name) then
+			return methods.get(stringPrototype, name, receiver)
+		end
+	end
+	if Records.owns(receiver) and not nativeObjects[receiver] then
+		local found, value = Records.lookup(receiver, name, receiver)
+		if found then return value end
+		-- Ordinary records end at Object.prototype. Missing optional props
+		-- are common during destructuring and need no cycle-tracking table.
+		local explicit, parent = Records.getPrototype(receiver)
+		if not explicit or parent == objectPrototype then
+			local base = nativeObjects[objectPrototype]
+			if base and base.hasOwn(objectPrototype, name) then return base.get(objectPrototype, name, receiver) end
+			return nil
+		end
+	end
 	local owner, seen = receiver, {}
 	while not Nulls.isNullish(owner) do
 		if isObject(owner) then
@@ -435,6 +459,9 @@ function Operations.defineDataProperty(receiver: any, key: any, value: any, writ
 end
 function Operations.define(receiver: any, key: any, value: any): any
 	local name = keyOf(key)
+	if Records.owns(receiver) and not nativeObjects[receiver] then
+		return Records.define(receiver, name, value)
+	end
 	qualify(receiver)
 	local capability = nativeObjects[receiver]
 	if capability and not capability.properties then
@@ -681,20 +708,18 @@ function Operations.spreadObject(target: any, source: any)
 		if enumerable(source, name) then Operations.define(target, name, Operations.get(source, name)) end
 	end
 end
-local bindingIdentities: { [any]: boolean } = setmetatable({}, { __mode = "k" }) :: any
+local bindingToken = {}
 function Operations.binding(form: string, name: string): any
 	assert(form == "var" or form == "let" or form == "const", "Unknown lexical binding kind")
-	local cell = { form = form, name = name, initialized = form == "var", value = nil :: any }
-	bindingIdentities[cell] = true
-	return cell
+	return { [bindingToken] = true, form = form, name = name, initialized = form == "var", value = nil :: any }
 end
 local function cellOf(cell: any): any
-	assert(bindingIdentities[cell], "Invalid source lexical binding")
+	assert(type(cell) == "table" and rawget(cell, bindingToken), "Invalid source lexical binding")
 	return cell
 end
 function Operations.initialize(cell: any, value: any): any
 	cell = cellOf(cell)
-	assert(cell.form == "var" or not cell.initialized, `Source binding {cell.name} is already initialized`)
+	if cell.form ~= "var" and cell.initialized then error(`Source binding {cell.name} is already initialized`, 2) end
 	cell.initialized, cell.value = true, value
 	return value
 end
@@ -1512,8 +1537,13 @@ for _, name in { "trim", "trimStart", "trimEnd" } do
 end
 method(stringFields, "charCodeAt", 1, function(receiver: any, position: any): number
 	Operations.requireObject(receiver)
-	local subject = Operations.string(receiver)
-	local codes, at = units(subject), integer(position)
+	local subject = if type(receiver) == "string" then receiver else Operations.string(receiver)
+	local at = if type(position) == "number" and position % 1 == 0 then position else integer(position)
+	-- ASCII byte offsets coincide with UTF-16 code units.
+	if not string.find(subject, "[\128-\255]") then
+		return if at >= 0 and at < #subject then string.byte(subject, at + 1) else nan
+	end
+	local codes = units(subject)
 	return if at >= 0 and at < #codes then codes[at + 1] else nan
 end)
 method(stringFields, "slice", 2, function(receiver: any, start: any, finish: any): string

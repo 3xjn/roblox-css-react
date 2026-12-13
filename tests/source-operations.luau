@@ -1,0 +1,31 @@
+--!optimize 2
+-- Run in the gallery client using stud run --vm client.
+local runtime = game.ReplicatedStorage.RobloxStylingDemo.CssReact
+local ops = require(runtime.SourceOperations)
+local records = require(runtime.Records)
+local arrays = require(runtime.Arrays)
+local parent = ops.object()
+ops.define(parent, "key", 42)
+local child = ops.object(parent)
+assert(ops.get(child, "key") == 42)
+ops.define(child, "key", nil)
+assert(records.hasOwn(child, "key") and ops.get(child, "key") == nil)
+assert(ops.get(parent, "missing") == nil)
+assert(ops.get(parent, "__proto__") == ops.getPrototype(parent))
+local getter = ops.functionValue(function(receiver) return receiver end, "identity", 0, "method")
+records.defineDescriptor(parent, "owner", {kind = "accessor", get = getter, enumerable = true, configurable = false})
+assert(ops.get(child, "owner") == child)
+assert(not pcall(ops.define, parent, "owner", false))
+table.freeze(parent)
+assert(ops.get(parent, "key") == 42 and not pcall(ops.define, parent, "key", 0))
+local binding = ops.binding("const", "x")
+assert(not pcall(ops.read, binding))
+ops.initialize(binding, false)
+assert(ops.read(binding) == false and not pcall(ops.initialize, binding, 2))
+local function charCodeAt(subject, index)
+	return ops.call(ops.get(subject, "charCodeAt"), subject, arrays.adopt({index}, 1))
+end
+assert(charCodeAt("onClick", 2) == 67 and charCodeAt("😀", 1) == 0xDE00)
+local missing = charCodeAt("", 0)
+assert(missing ~= missing)
+return true

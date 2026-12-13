@@ -1,3 +1,4 @@
+--!optimize 2
 --!strict
 
 -- Ordinary own data properties; the record remains the application's table.
@@ -21,8 +22,11 @@ local function fault(message: string): never
 	if faultHook then (faultHook :: any)("TypeError", message) end
 	error(message, 2)
 end
+local recordMetatable: any
 local function privateMeta(record: any): any
-	local meta = table.clone(getmetatable(record) :: any)
+	local current = getmetatable(record) :: any
+	if current ~= recordMetatable then return current end
+	local meta = table.clone(current)
 	setmetatable(record, meta)
 	return meta
 end
@@ -122,7 +126,7 @@ local function ownValue(record: any, key: string): any
 	local position = if type(key) == "string" then index(key) else nil
 	return if Arrays.owns(record) and position ~= nil then rawget(record, position + 1) else Records.readOwn(record, key, Records.receiver(record))
 end
-local recordMetatable = {
+recordMetatable = {
 	__index = function(record: any, key: any): any
 		local views = (getmetatable(record) :: any)[nativePropertiesToken]
 		if views and views[key] ~= nil then return views[key] end
@@ -160,13 +164,22 @@ function Records.descriptor(record: any, key: any): any
 	end
 	return { kind = "data", value = rawget(record, name), writable = not frozen, enumerable = true, configurable = not frozen }
 end
-function Records.readOwn(record: any, key: any, receiver: any): any
-	local desc = Records.descriptor(record, key)
-	if not desc then return nil end
-	if desc.kind == "data" then return desc.value end
-	if desc.nativeGetter then return desc.get(receiver) end
+-- A read does not need a descriptor copy or its frozen write flags. Keep
+-- presence separate from value so undefined still shadows the prototype.
+function Records.lookup(record: any, name: any, receiver: any): (boolean, any)
+	local state = metadata[record]
+	if not state or not state.present[name] then return false, nil end
+	local special = (getmetatable(record) :: any)[descriptorsToken]
+	local desc = special and special[name]
+	if not desc then return true, rawget(record, name) end
+	if desc.kind == "data" then return true, desc.value end
+	if desc.nativeGetter then return true, desc.get(receiver) end
 	if rawequal(record, receiver) then receiver = Records.receiver(record) end
-	return if desc.get == nil then nil else (assert(callHook, "Accessors require a source call boundary") :: any)(desc.get, receiver, Arrays.adopt({}, 0))
+	return true, if desc.get == nil then nil else (assert(callHook, "Accessors require a source call boundary") :: any)(desc.get, receiver, Arrays.adopt({}, 0))
+end
+function Records.readOwn(record: any, key: any, receiver: any): any
+	local _, value = Records.lookup(record, normalize(key), receiver)
+	return value
 end
 local function same(left: any, right: any): boolean
 	if type(left) == "number" and type(right) == "number" then
@@ -203,6 +216,14 @@ function Records.defineDescriptor(record: any, key: any, desc: any): any
 	return record
 end
 function Records.define(record: any, key: any, value: any): any
+	-- Plain object literals have no private descriptors, native views or
+	-- extensibility overrides. Keep their insertion order even for undefined.
+	if getmetatable(record) == recordMetatable and not table.isfrozen(record) then
+		local name = normalize(key)
+		append(ledger(record), name)
+		rawset(record, name, value)
+		return value
+	end
 	Records.defineDescriptor(record, key, { kind = "data", value = value, writable = true, enumerable = true, configurable = true })
 	return value
 end
@@ -313,6 +334,10 @@ function Records.finish(token: Ledger, record: any): any
 end
 function Records.adopt(record: any, keys: { any }): any
 	assert(type(record) == "table" and getmetatable(record) == nil, "Only plain native records can be adopted")
+	if next(keys) == nil and next(record) == nil then
+		metadata[record] = { order = {}, present = {} }
+		return setmetatable(record, recordMetatable)
+	end
 	local state = Records.begin()
 	for _, key in keys do
 		local normalized = normalize(key)
