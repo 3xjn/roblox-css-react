@@ -316,7 +316,7 @@ local sourceState = {
 -- Compiler-certified projections have no captured reads, effects or identity
 -- results. Keep their dependencies local to this function instance. Always
 -- use the original body for receivers requiring JS coercion or custom methods.
-local function projectionDispatch(callback: any, inputs: string, kernel: any): any
+local function projectionDispatch(callback: any, inputs: string, kernel: any, state: any): any
 	local count = #inputs
 	if kernel then
 		assert(inputs:match("^n+$") and count <= 4, "Invalid numeric projection")
@@ -341,6 +341,7 @@ local function projectionDispatch(callback: any, inputs: string, kernel: any): a
 	-- receiver or an unusually long value goes through full source dispatch.
 	local entries = {}
 	local size = 0
+	if count == 2 then state.keyResults = entries end
 	return function(receiver: any, args: any): any
 		local key = rawget(args, 1)
 		if type(key) ~= "string" or #key > 128 then return callback(receiver, args, nil) end
@@ -366,7 +367,7 @@ function Operations.functionValue(callback: any, name: string, length: number, f
 		end
 		return (state.callback :: (any, any, any) -> any)(if state.form == "arrow" or state.form == "asyncArrow" then nil else receiver, args, nil)
 	end
-	local dispatch = if inputs then projectionDispatch(callback, inputs, kernel) else checkedDispatch
+	local dispatch = if inputs then projectionDispatch(callback, inputs, kernel, state) else checkedDispatch
 	local function value(...: any): any
 		if slots then
 			if form == "method" then return callback((...), nil, select(2, ...)) end
@@ -838,6 +839,33 @@ function Operations.keys(value: any): any
 	end
 	return result
 end
+-- Snapshot enumeration order, never the values. Each iterator step must
+-- observe changes made by getters and previous iterations, including a
+-- deletion that exposes an inherited property or a newly installed accessor.
+function Operations.readEntries(record: any, predicate: any?): any
+	local keys = if not nativeObjects[record] and Records.isPlain(record)
+		then Records.iterationKeys(record) else Operations.keys(record)
+	local state = sourceFunctions[predicate]
+	local results = state and rawget(state, "keyResults")
+	local index = 0
+	return function(): (string?, any)
+		while index < #keys do
+			index += 1
+			local key = keys[index]
+			local value = if not nativeObjects[record] and Records.isPlain(record) then rawget(record,key) else nil
+			if value == nil then value = Operations.get(record,key) end
+			if predicate == nil then return key, value end
+			-- Only the compiler-certified string/typeof projection has this
+			-- cache. Recheck the active ABI after every arbitrary loop body.
+			local entry = results and results[key]
+			local selected = if entry and entry.tag == kind(value) and not nativeCalls[predicate] and not nativeObjects[predicate]
+				then entry.value else Operations.callSlots(predicate,nil,2,key,value)
+			if Nulls.truthy(selected) then return key, value end
+		end
+		return nil, nil
+	end
+end
+
 -- The wrapper retains its adapter. Weak registry edges never retain a realm.
 local dependencyHooks: {[any]: any} = setmetatable({}, {__mode = "kv"}) :: any
 function Operations.dependencyHook(invoke: any): any

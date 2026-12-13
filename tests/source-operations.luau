@@ -6,6 +6,52 @@ local records = require(runtime.Records)
 local arrays = require(runtime.Arrays)
 local props = ops.object()
 do
+	local obj = ops.object()
+	ops.define(obj,"first",nil)
+	ops.define(obj,"second",2)
+	ops.define(obj,"last",false)
+	ops.define(obj,"7",7)
+	local step = ops.readEntries(obj)
+	assert(step()=="7")
+	local key,v = step()
+	assert(key=="first" and v==nil)
+	local reads = 0
+	ops.defineAccessor(obj,"second",ops.functionSlots(function(owner)
+		assert(owner==obj)
+		reads+=1
+		return 19
+	end,"",0,"method"),nil,true,true)
+	assert(reads==0)
+	key,v=step()
+	assert(key=="second" and v==19 and reads==1)
+	ops.define(obj,"new",true)
+	ops.remove(obj,"last")
+	key,v=step()
+	assert(key=="last" and v==nil and step()==nil)
+	local attempts = 0
+	local test = ops.functionValue(function(_,args)
+		attempts+=1
+		return type(args[2])=="number"
+	end,"test",2,"ordinary","st",nil,true)
+	local data=ops.object()
+	ops.define(data,"a",4)
+	ops.define(data,"b",false)
+	local function run()
+		local result={}
+		for k,value in ops.readEntries(data,test) do result[k]=value end
+		return result
+	end
+	assert(run().a==4 and attempts==2)
+	ops.set(data,"a",9)
+	assert(run().a==9 and attempts==2)
+	ops.set(data,"b",6)
+	assert(run().b==6 and attempts==3)
+	local release = ops.registerCall(test,function() return false end)
+	assert(next(run())==nil)
+	release()
+	assert(run().b==6 and attempts==3)
+end
+do
 	local executions, effects = 0,0
 	local left, right = ops.object(),ops.object()
 	ops.define(left,"a",false)

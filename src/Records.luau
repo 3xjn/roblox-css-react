@@ -417,6 +417,10 @@ function Records.adopt(record: any, keys: { any }): any
 	end
 	return Records.finish(state, record)
 end
+-- Internal, non-escaping name snapshot for a proven ordinary record.
+function Records.iterationKeys(record: any): { string }
+	return ordered(ledger(record))
+end
 function Records.keys(record: any): { string }
 	if Arrays.owns(record) then
 		return Arrays.keys(record)

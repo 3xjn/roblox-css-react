@@ -70,6 +70,7 @@ export interface Provider {
  readonly string:(value:unknown)=>string;
  readonly number:(value:unknown)=>number;
  readonly keys:(value:unknown)=>string[];
+ readonly readEntries:(value:unknown,predicate?:unknown)=>IterableFunction<LuaTuple<[string,unknown]>>;
  /** A previously resolved iterator method avoids repeating an observable getter. */
  readonly iterable:(value:unknown,method?:unknown)=>Generator<unknown,void,unknown>;
  readonly array:(values:readonly unknown[],length:number,holes?:readonly number[])=>unknown[];
@@ -146,6 +147,7 @@ export declare const toPrimitive:Provider['toPrimitive'];
 export declare const string:Provider['string'];
 export declare const number:Provider['number'];
 export declare const keys:Provider['keys'];
+export declare const readEntries:Provider['readEntries'];
 export declare const iterable:Provider['iterable'];
 export declare const array:Provider['array'];
 export declare const arrayPush:Provider['arrayPush'];
