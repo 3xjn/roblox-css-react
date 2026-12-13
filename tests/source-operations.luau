@@ -627,6 +627,61 @@ do
 	assert(run().new=="3" and run().new=="3" and reads==2 and calls==7)
 end
 do
+	-- Per-entry reuse preserves collision order, undefined presence, mapping
+	-- dependencies and the first observable effect in a changed iteration.
+	local a,b=ops.object(),ops.object()
+	local deps={Object=require(runtime.SourceObjects)}
+	local shared=records.adopt({same="mapped"},{"same","missing"})
+	local map=ops.dataMapping(ops.functionSlots(function() return shared end,"map",1,"arrow"),deps,"","",false)
+	ops.define(a,"x",1)
+	ops.define(a,"y",2)
+	ops.define(a,"z",3)
+	ops.define(b,"y",map)
+	local steps=""
+	local project=ops.recordBuilder(ops,function(o,_,_,input,options)
+		local out=o.object()
+		for key,value in o.readEntries(input,nil,true) do
+			steps..=key
+			local mapper=o.get(options,key)
+			if mapper then
+				local data=o.callSlots(mapper,options,1,value)
+				local object=o.untracked(deps.Object,deps)
+				o.callSlots(o.get(object,"assign"),object,2,out,data)
+			else
+				o.set(out,key,value)
+				o.set(out,"same",value)
+			end
+		end
+		return out
+	end)
+	local function build(expected)
+		steps=""
+		local result=project(nil,nil,a,b)
+		assert(steps==expected,steps.." expected "..expected)
+		return result
+	end
+	local first=build("xyz")
+	ops.set(first,"z",88)
+	ops.set(a,"x",4)
+	local second=build("x")
+	assert(second.same==3 and second.z==3 and records.hasOwn(second,"missing"))
+	ops.remove(a,"z")
+	assert(build("").same=="mapped")
+	ops.set(shared,"same","changed")
+	assert(build("y").same=="changed")
+	ops.remove(a,"x")
+	ops.define(a,"x",4)
+	assert(build("").same==4)
+	local release=ops.registerCall(map,function()
+		ops.set(a,"x",42)
+		return shared
+	end)
+	assert(build("yx").x==42)
+	release()
+	ops.remove(b,"y")
+	assert(build("yx").y==2)
+end
+do
 	-- Interleaved consumers can reuse an older proof, but each result must
 	-- be independent and a changed mapper must invalidate every affected hit.
 	local runs = 0

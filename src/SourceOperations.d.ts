@@ -83,7 +83,7 @@ export interface Provider {
  readonly string:(value:unknown)=>string;
  readonly number:(value:unknown)=>number;
  readonly keys:(value:unknown)=>string[];
- readonly readEntries:(value:unknown,predicate?:unknown)=>IterableFunction<LuaTuple<[string,unknown]>>;
+ readonly readEntries:(value:unknown,predicate?:unknown,independent?:boolean)=>IterableFunction<LuaTuple<[string,unknown]>>;
  /** A previously resolved iterator method avoids repeating an observable getter. */
  readonly iterable:(value:unknown,method?:unknown)=>Generator<unknown,void,unknown>;
  readonly array:(values:readonly unknown[],length:number,holes?:readonly number[])=>unknown[];
