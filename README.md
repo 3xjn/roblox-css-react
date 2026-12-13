@@ -157,6 +157,15 @@ The caller owns this screen and target; destroy them after disposing the rendere
 The clipping contract describes
 context loss/recovery and native limits.
 
+`renderer.batchedUpdates(callback)` groups synchronous state updates on
+this isolated reconciler. Pass `batchedUpdates = renderer.batchedUpdates`
+alongside `flushSync = renderer.flushSync` to `SourceRuntime.create` to
+batch the synchronous part of each requestAnimationFrame callback.
+Individual requests retain their order and cancellation handles. Explicit
+flushes still commit immediately. If the reconciler lacks batchedUpdates,
+the callback runs directly. Use only synchronous callbacks when calling
+the renderer method directly.
+
 `renderer.flushSync(callback)` flushes React updates through this renderer's
 isolated reconciler. Use it for controlled native editing callbacks that must
 commit accepted values before editor reconciliation. It shares the factory's

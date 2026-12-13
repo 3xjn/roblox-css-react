@@ -136,6 +136,7 @@ export type Options = {
 	development: boolean?,
 	-- Accepted for older callers; source promises/animations do not consume it.
 	promises: unknown?,
+	batchedUpdates: ((() -> ()) -> ())?,
 	flushSync: ((() -> ()) -> ())?,
 	createPortal: ((any, any, any?) -> any)?,
 	globals: { [string]: any }?,
@@ -309,6 +310,14 @@ function SourceRuntime.create(react: React, options: Options?)
 			end
 		end,
 		requestAnimationFrame = function(callback: Frames.Callback): number
+			local batch = settings.batchedUpdates
+			if batch and type(callback) == "function" then
+				return frame().requestAnimationFrame(function(timestamp)
+					-- Run the synchronous prefix in this batch. If native code
+					-- yields, it must not retain the renderer-wide batch context.
+					batch(function() task.spawn(callback, timestamp) end)
+				end)
+			end
 			return frame().requestAnimationFrame(callback)
 		end,
 		cancelAnimationFrame = function(id: number)

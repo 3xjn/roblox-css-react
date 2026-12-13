@@ -198,6 +198,7 @@ export interface Options {
   /** Defer one source FIFO drain. The optional canceler owns only that drain. */
   readonly scheduleJob?:(callback:()=>void)=>(()=>void)|undefined;
   readonly onJobError?:(reason:unknown)=>void;
+  readonly batchedUpdates?:(callback:()=>void)=>void;
   readonly flushSync?:(callback:()=>void)=>void;
   readonly createPortal?:ReactDOM['createPortal'];
   /** Additional actual host APIs and application data. Existing owned APIs

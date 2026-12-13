@@ -14,6 +14,7 @@ export type Root = {
 	unmount: () -> (),
 }
 export type Renderer = {
+	batchedUpdates: (() -> ()) -> (),
 	flushSync: (() -> ()) -> (),
 	createRoot: (GuiObject, Css.Stylesheet, Css.HostOptions, ((string) -> ())?) -> Root,
 	destroy: () -> (),
@@ -226,6 +227,13 @@ function Renderer.create(source: ModuleScript): Renderer
 		if #failures > 0 then
 			error(`CSS renderer cleanup: {table.concat(failures, "; ")}`, 0)
 		end
+	end
+	-- One source callback is one batch. A nested flushSync must still be
+	-- able to publish intermediate state, so do not lock root operations.
+	function renderer.batchedUpdates(callback: () -> ())
+		assert(not closed, "CSS renderer has been destroyed")
+		local batch = reconciler.batchedUpdates
+		if batch then batch(callback, nil) else callback() end
 	end
 	function renderer.flushSync(callback: () -> ())
 		operation(function()

@@ -9,6 +9,7 @@ export type Reconciler = {
 	createContainer: (Host.Container, number, boolean, any) -> any,
 	updateContainer: (any, any, any, (() -> ())?) -> any,
 	flushSync: (() -> ()) -> any,
+	batchedUpdates: ((() -> (), any?) -> any)?,
 	flushPassiveEffects: () -> boolean,
 }
 export type Root = {

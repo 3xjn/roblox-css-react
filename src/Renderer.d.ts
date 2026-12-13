@@ -14,6 +14,7 @@ export interface Root {
 }
 
 export interface Renderer {
+  readonly batchedUpdates: (callback: () => void) => void;
   readonly flushSync: (callback: () => void) => void;
   readonly createRoot: (
     target: GuiObject,
