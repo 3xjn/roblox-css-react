@@ -252,6 +252,9 @@ function Operations.call(callback: any, receiver: any, args: any): any
 	-- A source function already has a checked receiver ABI and an evaluated
 	-- argument packet. Avoid creating another reference and two thunks.
 	local source = sourceFunctions[callback]
+	if source and source.slots then
+		return source.callback(if source.form == "arrow" then nil else receiver, nil, table.unpack(args, 1, Arrays.length(args)))
+	end
 	if source then return source.dispatch(receiver, args) end
 	assert(type(callback) == "function", "TypeError: source call target is not callable")
 	return Functions.invokePacket(callback, receiver, "dynamic", args, nil, true)
@@ -263,6 +266,9 @@ function Operations.callPositional(callback: any, receiver: any, args: any, coun
 		local source = sourceFunctions[callback]
 		if not source then
 			return Functions.invokePacket(callback, receiver, "dynamic", args, count, true, true)
+		end
+		if source.slots then
+			return source.callback(if source.form == "arrow" then nil else receiver, nil, table.unpack(args, 1, count))
 		end
 		if source.positional then return source.dispatch(receiver, args) end
 		return source.dispatch(receiver, Arrays.adopt(args, count))
@@ -357,34 +363,40 @@ local function projectionDispatch(callback: any, inputs: string, kernel: any, st
 		return value
 	end
 end
-function Operations.functionValue(callback: any, name: string, length: number, form: string, inputs: string?, kernel: any?, positional: boolean?, slots: boolean?): any
+function Operations.functionValue(callback: any, name: string, length: number, form: string, inputs: string?, kernel: any?, positional: boolean?): any
 	assert(form == "ordinary" or form == "arrow" or form == "method" or form == "asyncOrdinary" or form == "asyncArrow" or form == "asyncMethod", "Unknown source callable kind")
 	assert(type(name) == "string" and length >= 0 and length % 1 == 0, "Invalid source function metadata")
 	local state: any = setmetatable({ callback = callback, form = form, name = name, length = length }, sourceState)
 	local function checkedDispatch(receiver: any, args: any): any
-		if slots then
-			return callback(if form == "arrow" then nil else receiver, nil, table.unpack(args, 1, Arrays.length(args)))
-		end
 		return (state.callback :: (any, any, any) -> any)(if state.form == "arrow" or state.form == "asyncArrow" then nil else receiver, args, nil)
 	end
 	local dispatch = if inputs then projectionDispatch(callback, inputs, kernel, state) else checkedDispatch
 	local function value(...: any): any
-		if slots then
-			if form == "method" then return callback((...), nil, select(2, ...)) end
-			return callback(nil, nil, ...)
-		end
 		if state.form == "method" or state.form == "asyncMethod" then return dispatch((...), packet(select(2, ...))) end
 		return dispatch(nil, packet(...))
 	end
 	state.value = value
 	state.dispatch = dispatch
 	state.positional = positional
-	state.slots = slots
 	Functions.deferredSource(value, state, form == "method" or form == "asyncMethod")
 	return value
 end
 function Operations.functionSlots(callback: any, name: string, length: number, form: string): any
-	return Operations.functionValue(callback, name, length, form, nil, nil, nil, true)
+	assert(form == "ordinary" or form == "arrow" or form == "method", "Unknown source callable kind")
+	assert(type(name) == "string" and length >= 0 and length % 1 == 0, "Invalid source function metadata")
+	-- Capture the fresh state, even when the compiler shares a capture-free
+	-- body. Each evaluation must retain distinct JS identity and descriptors.
+	local state: any = setmetatable({
+		callback = callback, form = form, name = name, length = length,
+		slots = true, receiver = form == "method", value = nil,
+	}, sourceState)
+	local function value(...: any): any
+		if state.receiver then return state.callback((...), nil, select(2, ...)) end
+		return state.callback(nil, nil, ...)
+	end
+	state.value = value
+	Functions.deferredSource(value, state, state.receiver)
+	return value
 end
 function Operations.asyncFunctionValue(_callback: any, _name: string, _length: number, _form: string): never
 	error("Async functions require a SourceRuntime-owned operations provider", 2)

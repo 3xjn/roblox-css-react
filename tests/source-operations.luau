@@ -6,6 +6,36 @@ local records = require(runtime.Records)
 local arrays = require(runtime.Arrays)
 local props = ops.object()
 do
+	local functions=require(runtime.FunctionValues)
+	local states=require(runtime.SourceFunctionStates)
+	local function body(receiver,target,...)
+		assert(target==nil and select("#",...)==3 and select(2,...)==false and select(3,...)==nil)
+		return receiver
+	end
+	local method=ops.functionSlots(body,"f",3,"method")
+	local other=ops.functionSlots(body,"f",3,"method")
+	local arrow=ops.functionSlots(body,"f",3,"arrow")
+	assert(method~=other and method(42,nil,false,nil)==42)
+	ops.set(method,"tag",1)
+	assert(ops.get(other,"tag")==nil and ops.get(method,"length")==3)
+	local state=assert(states[method])
+	assert(functions.invokeSlots(method,42,nil,false,nil)==42)
+	assert(functions.invokeSlots(arrow,42,nil,false,nil)==nil)
+	local args={nil,false}
+	assert(functions.invokePacket(method,42,"dynamic",args,3,true,true)==42)
+	assert(not arrays.owns(args) and rawget(state,"dispatch")==nil)
+	assert(not pcall(functions.invokePacket,method,42,"dynamic",args,3,true))
+	local packet=arrays.adopt(args,3)
+	assert(functions.invokePacket(method,42,"dynamic",packet,nil,true)==42)
+	assert(rawget(state,"dispatch")==nil)
+	assert(ops.call(method,42,packet)==42)
+	assert(ops.call(method,19,packet)==19)
+	assert(functions.invokePacket(method,42,"dynamic",packet,1,true)==42)
+	assert(ops.callPositional(method,19,{nil,false},3)==19)
+	assert(rawget(state,"dispatch")==nil and rawget(states[other],"dispatch")==nil)
+	assert(ops.call(arrow,42,packet)==nil)
+end
+do
 	local symbol=require(runtime.SourceSymbols).Symbol
 	assert(ops.string(-0.0)=="0" and ops.string(9007199254740991)=="9007199254740991")
 	assert(ops.string(-9007199254740991)=="-9007199254740991" and ops.string(1e21)=="1e+21")

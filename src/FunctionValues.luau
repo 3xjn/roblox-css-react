@@ -181,6 +181,9 @@ end
 -- observable array carrying presence and explicit undefined entries.
 function FunctionValues.invokeSlots(callback: any, owner: any, ...: any): any
 	local state = sourceFunctions[callback]
+	if state and state.slots then
+		return state.callback(if state.form == "arrow" then nil else owner, nil, ...)
+	end
 	if state then return state.dispatch(owner, Arrays.adopt({...}, select("#", ...))) end
 	local current = metadata[callback]
 	if owner ~= nil then
@@ -201,6 +204,13 @@ function FunctionValues.invokePacket(callback: any, owner: any, mode: string, pa
 	local receiver = if current and current.receiver ~= nil then current.receiver else mode == "method"
 	local length = if count ~= nil then count elseif Arrays.owns(packet) then #packet else nil
 	assert(length ~= nil, "Source invocation needs an adopted argument array or explicit argument count")
+	if state and state.slots then
+		if not positional then
+			assert(Arrays.owns(packet), "Source dispatch requires an adopted logical argument array")
+			length = Arrays.length(packet)
+		end
+		return state.callback(if state.form == "arrow" then nil else owner, nil, table.unpack(packet, 1, length :: number))
+	end
 	local dispatch = if state then state.dispatch else dispatchers[callback]
 	if dispatch then
 		if positional then return dispatch(owner, Arrays.adopt(packet, length :: number)) end
