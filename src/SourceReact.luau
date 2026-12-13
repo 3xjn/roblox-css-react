@@ -224,7 +224,11 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
  local function component(tag: any): any
   if nativeTags[tag]~=nil then return nativeTags[tag] end
   local state=info(tag,objectToken)
-  if state then return if state.kind=='context' then state.native.Provider else state.native end
+  if state and state.kind=='context' then
+   state.started=true
+   return state.provider or state.native.Provider
+  end
+  if state then return state.native end
   if type(tag)~='function' or not Functions.isSource(tag) then return tag end
   local wrapper=wrappers[tag]
   if wrapper then return wrapper end
@@ -460,6 +464,56 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
   local consumer=result.Consumer
   local context=qualify(result,Records.adopt({['$$typeof']=Symbols.Symbol['for']('react.context')},{'$$typeof'}),'context')
   local contextState=assert(info(context,objectToken))
+  -- Seal the provider topology at first use. Late imports stay subscribed
+  -- to the original context so children never remount to install a reader.
+  local groups: {any}={}
+  contextState.subscribe=function(fields: {string}): any
+   if closed or contextState.started or type(react.createElement)~='function' then return nil end
+   for _,group in groups do
+    if #fields~=#group.keys then continue end
+    local same=true
+    for i,key in fields do if group.keys[i]~=key then same=false;break end end
+    if same then return group end
+   end
+   local keys=table.clone(fields)
+   local function snapshot(value: any): any
+    local packet: any={value=value}
+    if Operations.isPlain(value) then
+     packet.plain=true
+     Records.readPlainPattern(value,keys,packet)
+    end
+    return packet
+   end
+   local function changes(previous: any,nextValue: any): number
+    if previous.plain~=nextValue.plain then return 1 end
+    if not previous.plain or not nextValue.plain then
+     return if Objects.is(previous.value,nextValue.value) then 0 else 1
+    end
+    for i=1,#keys do
+     if not Objects.is(previous[i],nextValue[i]) then return 1 end
+    end
+    return 0
+   end
+   local selected=react.createContext(snapshot(default),changes)
+   local group={keys=keys,context=selected,snapshot=snapshot,hook=source.useContext,
+    read=function(): any
+     assert(not closed,'Source React runtime is destroyed')
+     return react.useContext(selected).value
+    end}
+   table.insert(groups,group)
+   if not contextState.provider then
+    contextState.provider=function(props: any): any
+     local children=props.children
+     for i=#groups,1,-1 do
+      local entry=groups[i]
+      children=react.createElement(entry.context.Provider,{value=entry.snapshot(props.value),children=children})
+     end
+     return react.createElement(result.Provider,{value=props.value,children=children})
+    end
+   end
+   return group
+  end
+  Operations.registerContext(context,contextState.subscribe)
   local projectedConsumer=qualify(consumer,Records.adopt({['$$typeof']=Symbols.Symbol['for']('react.consumer'),_context=context},{'$$typeof','_context'}),'consumer')
   Operations.define(contextState.fields,'Provider',context);Operations.define(contextState.fields,'Consumer',projectedConsumer)
   return context

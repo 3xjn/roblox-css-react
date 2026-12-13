@@ -992,6 +992,47 @@ end
 
 -- The wrapper retains its adapter. Weak registry edges never retain a realm.
 local dependencyHooks: {[any]: any} = setmetatable({}, {__mode = "kv"}) :: any
+-- A context selection is private to the generated call site. Source callers
+-- cannot turn an ordinary extra argument into a subscription capability.
+local contexts: {[any]: any} = setmetatable({}, {__mode = "kv"}) :: any
+local selections: {[any]: any} = setmetatable({}, {__mode = "k"}) :: any
+function Operations.registerContext(context: any, factory: any)
+	contexts[context] = factory
+end
+function Operations.linkContext(reader: any, context: any)
+	local source = sourceFunctions[reader]
+	if source and source.slots and contexts[context] then source.readContext = context end
+end
+function Operations.contextSelection(reader: any, fields: {string}): (any) -> any
+	local source = sourceFunctions[reader]
+	local context = source and source.readContext
+	local factory = context and contexts[context]
+	if factory then
+		for _, field in fields do
+			if objectFields[field] ~= nil then factory = nil; break end
+		end
+	end
+	local projection = factory and factory(fields)
+	if not projection then
+		return function(fn: any): any return (Operations.callSlots(fn, nil, 0)) end
+	end
+	local token = {}
+	selections[token] = {context = context, projection = projection}
+	return function(fn: any): any
+		if fn ~= reader or nativeCalls[fn] or nativeObjects[fn] then
+			return (Operations.callSlots(fn, nil, 0))
+		end
+		return (source.callback(nil, nil, token))
+	end
+end
+function Operations.contextValue(receiver: any, fn: any, context: any, token: any): any
+	local selection = selections[token]
+	if selection and selection.context == context and selection.projection.hook == fn
+		and not nativeCalls[fn] and not nativeObjects[fn] then
+		return selection.projection.read()
+	end
+	return (Operations.callSlots(fn, receiver, 1, context))
+end
 local closureHooks: {[any]: any} = setmetatable({}, {__mode = "kv"}) :: any
 function Operations.dependencyHook(invoke: any, acceptsClosure: boolean?): any
 	local function hook(callback: any, deps: any): any
