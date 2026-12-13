@@ -40,8 +40,9 @@ export interface Provider {
  readonly unary:(operator:string,value:unknown)=>unknown;
  readonly binary:(operator:string,left:unknown,right:unknown)=>unknown;
  readonly call:(callback:unknown,receiver:unknown,args:readonly unknown[])=>unknown;
+ readonly callPositional:(callback:unknown,receiver:unknown,args:readonly unknown[],count:number)=>unknown;
  readonly construct:(constructor:unknown,args:readonly unknown[],newTarget?:unknown)=>unknown;
- readonly functionValue:(callback:(this:void,receiver:unknown,args:readonly unknown[],newTarget:unknown)=>unknown,name:string,length:number,kind:'ordinary'|'arrow'|'method',dependencies?:string,kernel?:(this:void,values:readonly unknown[])=>number)=>unknown;
+ readonly functionValue:(callback:(this:void,receiver:unknown,args:readonly unknown[],newTarget:unknown)=>unknown,name:string,length:number,kind:'ordinary'|'arrow'|'method',dependencies?:string,kernel?:(this:void,values:readonly unknown[])=>number,positional?:boolean)=>unknown;
  readonly classValue:(name:string,base:unknown,derived:boolean,constructor:((this:void,frame:unknown,args:readonly unknown[])=>unknown)|undefined,fields:((this:void,receiver:unknown)=>void)|undefined,length:number)=>unknown;
  readonly classThis:(frame:unknown)=>unknown;
  readonly classNewTarget:(frame:unknown)=>unknown;
@@ -117,6 +118,7 @@ export declare const remove:Provider['remove'];
 export declare const unary:Provider['unary'];
 export declare const binary:Provider['binary'];
 export declare const call:Provider['call'];
+export declare const callPositional:Provider['callPositional'];
 export declare const construct:Provider['construct'];
 export declare const functionValue:Provider['functionValue'];
 export declare const asyncFunctionValue:Provider['asyncFunctionValue'];

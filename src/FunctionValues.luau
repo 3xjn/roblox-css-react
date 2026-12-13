@@ -173,7 +173,7 @@ function FunctionValues.referenceValue(reference: any): any
 end
 
 -- Callers with evaluated operands don't need a reference or evaluation thunks.
-function FunctionValues.invokePacket(callback: any, owner: any, mode: string, packet: any, count: number?, checked: boolean): any
+function FunctionValues.invokePacket(callback: any, owner: any, mode: string, packet: any, count: number?, checked: boolean, positional: boolean?): any
 	local current = metadata[callback]
 	assert(type(callback) == "function" or current and dispatchers[callback], "Source call target is not callable")
 	if checked and owner ~= nil then
@@ -184,6 +184,7 @@ function FunctionValues.invokePacket(callback: any, owner: any, mode: string, pa
 	assert(length ~= nil, "Source invocation needs an adopted argument array or explicit argument count")
 	local dispatch = dispatchers[callback]
 	if dispatch then
+		if positional then return dispatch(owner, Arrays.adopt(packet, length :: number)) end
 		assert(Arrays.owns(packet), "Source dispatch requires an adopted logical argument array")
 		return dispatch(owner, packet)
 	end

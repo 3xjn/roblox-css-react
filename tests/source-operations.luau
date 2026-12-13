@@ -82,4 +82,16 @@ end
 assert(charCodeAt("onClick", 2) == 67 and charCodeAt("😀", 1) == 0xDE00)
 local missing = charCodeAt("", 0)
 assert(missing ~= missing)
+local positional = ops.functionValue(function(receiver, slots)
+	assert(receiver == 7 and not arrays.owns(slots))
+	return slots[3]
+end, "fixed", 3, "ordinary", nil, nil, true)
+assert(ops.callPositional(positional, 7, {1, nil, 42}, 3) == 42)
+local observing = ops.functionValue(function(_, slots)
+	assert(arrays.owns(slots) and arrays.length(slots) == 3)
+	return slots[1]
+end, "observing", 1, "ordinary")
+assert(ops.callPositional(observing, nil, {false}, 3) == false)
+assert(ops.callPositional(function(...) return select("#", ...) end, nil, {1}, 4) == 4)
+assert(ops.callPositional(ops.get("abc", "charCodeAt"), "abc", {1}, 1) == 98)
 return true

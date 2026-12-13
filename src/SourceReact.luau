@@ -185,7 +185,11 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
   end
   -- An interrupted render must not replace the last committed dependency
   -- reference. This callback is revocable along with other owned host entries.
-  react.useLayoutEffect(gateway(function() reference.current=candidate end))
+  -- This commit only updates our own ref. It has no source arguments or
+  -- callback to marshal. An unchanged retained candidate needs no write.
+  react.useLayoutEffect(function()
+   if not closed then reference.current=candidate end
+  end,{candidate or false})
   return if candidate then candidate.native else nil
  end
  local function component(tag: any): any

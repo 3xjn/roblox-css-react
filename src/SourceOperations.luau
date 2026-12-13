@@ -238,6 +238,19 @@ function Operations.call(callback: any, receiver: any, args: any): any
 	assert(type(callback) == "function", "TypeError: source call target is not callable")
 	return Functions.invokePacket(callback, receiver, "dynamic", args, nil, true)
 end
+-- Compiler-owned, freshly evaluated slots. Materialize array identity and
+-- presence metadata only if the callee can observe the packet itself.
+function Operations.callPositional(callback: any, receiver: any, args: any, count: number): any
+	if type(callback) == "function" and not nativeCalls[callback] and not nativeObjects[callback] then
+		local source = sourceFunctions[callback]
+		if not source then
+			return Functions.invokePacket(callback, receiver, "dynamic", args, count, true, true)
+		end
+		if source.positional then return source.dispatch(receiver, args) end
+		return source.dispatch(receiver, Arrays.adopt(args, count))
+	end
+	return Operations.call(callback, receiver, Arrays.adopt(args, count))
+end
 -- Most render callbacks are called without ever being inspected. Materialize
 -- the descriptor store once, shared by both source and host property access.
 local sourceState = {
@@ -299,7 +312,7 @@ local function projectionDispatch(callback: any, inputs: string, kernel: any): a
 		return value
 	end
 end
-function Operations.functionValue(callback: any, name: string, length: number, form: string, inputs: string?, kernel: any?): any
+function Operations.functionValue(callback: any, name: string, length: number, form: string, inputs: string?, kernel: any?, positional: boolean?): any
 	assert(form == "ordinary" or form == "arrow" or form == "method" or form == "asyncOrdinary" or form == "asyncArrow" or form == "asyncMethod", "Unknown source callable kind")
 	assert(type(name) == "string" and length >= 0 and length % 1 == 0, "Invalid source function metadata")
 	local state: any = setmetatable({ callback = callback, form = form, name = name, length = length }, sourceState)
@@ -314,6 +327,7 @@ function Operations.functionValue(callback: any, name: string, length: number, f
 	state.value = value
 	Functions.deferredSource(value, dispatch, state, form == "method" or form == "asyncMethod")
 	state.dispatch = dispatch
+	state.positional = positional
 	sourceFunctions[value] = state
 	return value
 end
