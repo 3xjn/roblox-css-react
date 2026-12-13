@@ -41,7 +41,7 @@ export interface Provider {
  readonly binary:(operator:string,left:unknown,right:unknown)=>unknown;
  readonly call:(callback:unknown,receiver:unknown,args:readonly unknown[])=>unknown;
  readonly construct:(constructor:unknown,args:readonly unknown[],newTarget?:unknown)=>unknown;
- readonly functionValue:(callback:(this:void,receiver:unknown,args:readonly unknown[],newTarget:unknown)=>unknown,name:string,length:number,kind:'ordinary'|'arrow'|'method')=>unknown;
+ readonly functionValue:(callback:(this:void,receiver:unknown,args:readonly unknown[],newTarget:unknown)=>unknown,name:string,length:number,kind:'ordinary'|'arrow'|'method',dependencies?:string,kernel?:(this:void,values:readonly unknown[])=>number)=>unknown;
  readonly classValue:(name:string,base:unknown,derived:boolean,constructor:((this:void,frame:unknown,args:readonly unknown[])=>unknown)|undefined,fields:((this:void,receiver:unknown)=>void)|undefined,length:number)=>unknown;
  readonly classThis:(frame:unknown)=>unknown;
  readonly classNewTarget:(frame:unknown)=>unknown;

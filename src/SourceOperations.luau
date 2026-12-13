@@ -256,13 +256,57 @@ local sourceState = {
 		return store
 	end,
 }
-function Operations.functionValue(callback: any, name: string, length: number, form: string): any
+-- Compiler-certified projections have no captured reads, effects or identity
+-- results. Keep their dependencies local to this function instance. Always
+-- use the original body for receivers requiring JS coercion or custom methods.
+local function projectionDispatch(callback: any, inputs: string, kernel: any): any
+	local count = #inputs
+	if kernel then
+		assert(inputs:match("^n+$") and count <= 4, "Invalid numeric projection")
+		local previous = table.create(count)
+		local result: number? = nil
+		return function(receiver: any, args: any): any
+			local changed = result == nil
+			for i = 1, count do
+				local item = rawget(args, i)
+				if type(item) ~= "number" then return callback(receiver, args, nil) end
+				if not Objects.is(item, previous[i]) then changed = true end
+			end
+			if changed then
+				result = kernel(args)
+				for i = 1, count do previous[i] = rawget(args, i) end
+			end
+			return result
+		end
+	end
+	assert(inputs == "s" or inputs == "st", "Invalid string projection")
+	-- The native string prototype is read-only. A boxed string, a different
+	-- receiver or an unusually long value goes through full source dispatch.
+	local entries = {}
+	local size = 0
+	return function(receiver: any, args: any): any
+		local key = rawget(args, 1)
+		if type(key) ~= "string" or #key > 128 then return callback(receiver, args, nil) end
+		local tag = if count == 2 then kind(rawget(args, 2)) else ""
+		local entry = entries[key]
+		if entry and entry.tag == tag then return entry.value end
+		local value = callback(receiver, args, nil)
+		if not entry then
+			if size >= 128 then table.clear(entries) size = 0 end
+			size += 1
+		end
+		entries[key] = {tag = tag, value = value}
+		return value
+	end
+end
+function Operations.functionValue(callback: any, name: string, length: number, form: string, inputs: string?, kernel: any?): any
 	assert(form == "ordinary" or form == "arrow" or form == "method" or form == "asyncOrdinary" or form == "asyncArrow" or form == "asyncMethod", "Unknown source callable kind")
 	assert(type(name) == "string" and length >= 0 and length % 1 == 0, "Invalid source function metadata")
 	local state: any = setmetatable({ callback = callback, form = form, name = name, length = length }, sourceState)
-	local function dispatch(receiver: any, args: any): any
+	local function checkedDispatch(receiver: any, args: any): any
 		return (state.callback :: (any, any, any) -> any)(if state.form == "arrow" or state.form == "asyncArrow" then nil else receiver, args, nil)
 	end
+	local dispatch = if inputs then projectionDispatch(callback, inputs, kernel) else checkedDispatch
 	local function value(...: any): any
 		if state.form == "method" or state.form == "asyncMethod" then return dispatch((...), packet(select(2, ...))) end
 		return dispatch(nil, packet(...))

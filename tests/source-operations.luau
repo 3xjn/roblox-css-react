@@ -5,6 +5,27 @@ local ops = require(runtime.SourceOperations)
 local records = require(runtime.Records)
 local arrays = require(runtime.Arrays)
 local props = ops.object()
+local evaluations, fallback = 0, 0
+local projection = ops.functionValue(function(_, args)
+	fallback += 1
+	return ops.binary("/", 1, args[1])
+end, "ratio", 1, "ordinary", "n", function(args)
+	evaluations += 1
+	return 1 / args[1]
+end)
+assert(projection(2) == 0.5 and projection(2) == 0.5 and evaluations == 1)
+assert(projection(0) == math.huge and projection(-0.0) == -math.huge and evaluations == 3)
+assert(projection("2") == 0.5 and fallback == 1)
+local nan = 0/0
+assert(projection(nan) ~= projection(nan) and evaluations == 4)
+local checks = 0
+local predicate = ops.functionValue(function(_, args)
+	checks += 1
+	return args[1] == "text" and ops.unary("typeof", args[2]) == "function"
+end, "test", 2, "ordinary", "st")
+assert(predicate("text", predicate) and predicate("text", projection) and checks == 1)
+assert(not predicate("text", 10) and not predicate("text", 15) and checks == 2)
+assert(not predicate("different", 10) and checks == 3)
 ops.set(props, "label", "first")
 ops.set(props, "1", true)
 ops.set(props, "label", nil)
