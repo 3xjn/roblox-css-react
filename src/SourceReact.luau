@@ -155,16 +155,48 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
     else Operations.invokeHook(box.callback,...)
    return if box.after then (box.after :: any)(result) else result
   end
-  originals[wrapped]=callback
   return wrapped
+ end
+ -- A source component can have many dependency lists. Keep one committed
+ -- vector per fiber and a separate draft per invocation. Nested renders,
+ -- suspended coroutines and failed renders must never share a cursor.
+ local renders: {[thread]: any}=setmetatable({},{__mode='k'}) :: any
+ local function renderGateway(callback: any,transform: any): any
+  local wrapped=gateway(callback,transform,renderNode)
+  return function(...: any): any
+   local thread=coroutine.running()
+   local outer=renders[thread]
+   renders[thread]={index=0}
+   local ok,result=pcall(wrapped,...)
+   renders[thread]=outer
+   if not ok then error(result,0) end
+   return result
+  end
  end
  local function dependencies(value: any, retainPrevious: boolean?, count: number?): any
   assert(not closed,'Source React runtime is destroyed')
   -- The native 17 peer additionally invalidates on a dependency length change.
   -- A native ref and commit effect adapt this input to the source 19 protocol;
   -- actual native hooks still own memo storage, scheduling and cleanup.
-  local reference=react.useRef(nil)
-  local previous=reference.current
+  local render=renders[coroutine.running()]
+  local reference,previous
+  if render then
+   if render.index==0 then
+    local committed=react.useRef(nil)
+    local draft={}
+    render.previous=committed.current
+    render.draft=draft
+    react.useLayoutEffect(function()
+     if not closed then committed.current=draft end
+    end)
+   end
+   render.index+=1
+   previous=if render.previous then render.previous[render.index] else nil
+  else
+   -- Hooks invoked by a native component have no source render boundary.
+   reference=react.useRef(nil)
+   previous=reference.current
+  end
   local candidate: any=nil
   if not Nulls.isNullish(value) then
    assert(count~=nil or Arrays.owns(value),'Source hook dependencies need a logical source array')
@@ -177,13 +209,13 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
      then previous else {source=value,count=count,native=previous.native}
    else candidate={source=value,count=count,native={table.freeze({})}} end
   end
-  -- An interrupted render must not replace the last committed dependency
-  -- reference. This callback is revocable along with other owned host entries.
-  -- This commit only updates our own ref. It has no source arguments or
-  -- callback to marshal. An unchanged retained candidate needs no write.
-  react.useLayoutEffect(function()
-   if not closed then reference.current=candidate end
-  end,{candidate or false})
+  if render then
+   render.draft[render.index]=candidate
+  else
+   react.useLayoutEffect(function()
+    if not closed then reference.current=candidate end
+   end,{candidate or false})
+  end
   return if candidate then candidate.native else nil
  end
  local function component(tag: any): any
@@ -193,12 +225,12 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
   if type(tag)~='function' or not Functions.isSource(tag) then return tag end
   local wrapper=wrappers[tag]
   if wrapper then return wrapper end
-  wrapper=gateway(tag,function(args: any): any
+  wrapper=renderGateway(tag,function(args: any): any
    Arrays.set(args,0,nativeProps(args[1]))
    -- React19 no longer forwards the native peer's legacy context argument.
    Arrays.set(args,1,nil);Arrays.setLength(args,2)
    return args
-  end,renderNode)
+  end)
   wrappers[tag]=wrapper
   return wrapper
  end
@@ -394,7 +426,7 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
  source.createElement,source.cloneElement=createElement,cloneElement
  source.forwardRef=function(render: any): any
   assert(not closed,'Source React runtime is destroyed')
-  local wrapped=gateway(render,function(args: any): any
+  local wrapped=renderGateway(render,function(args: any): any
    local props=nativeProps(args[1])
    if Operations.binary('in','ref',props) then
     local without=Operations.object()
@@ -404,7 +436,7 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
    Arrays.set(args,0,props)
    Arrays.set(args,1,if args[2]==nil then Nulls.value else refSources[args[2]] or args[2])
    return args
-  end,renderNode)
+  end)
   local result=react.forwardRef(wrapped)
   local fields=Records.adopt({['$$typeof']=Symbols.Symbol['for']('react.forward_ref'),render=render},{'$$typeof','render'})
   return qualify(result,fields,'forwardRef',development,render)
@@ -427,13 +459,22 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
   Operations.define(contextState.fields,'Provider',context);Operations.define(contextState.fields,'Consumer',projectedConsumer)
   return context
  end
+ -- An effect gateway only marshals calls and cleanup. The native hook
+ -- still decides when to run each effect and owns its individual cleanup.
+ local effectGateways: {[any]: any}=setmetatable({},{__mode='kv'}) :: any
+ local function wrapCleanup(cleanup: any): any
+  return if type(cleanup)=='function' then gateway(cleanup) else cleanup
+ end
  for _,name in {'useMemo','useEffect','useLayoutEffect','useInsertionEffect'} do
   local hook=react[name]
   if type(hook)=='function' then source[name]=Operations.dependencyHook(function(callback: any,deps: any,count: number?): any
    if name=='useMemo' then return (hook :: any)(gateway(callback),dependencies(deps,true,count)) end
-   return (hook :: any)(gateway(callback,nil,function(cleanup: any): any
-    return if type(cleanup)=='function' then gateway(cleanup) else cleanup
-   end),dependencies(deps,false,count))
+   local wrapped=effectGateways[callback]
+   if not wrapped then
+    wrapped=gateway(callback,nil,wrapCleanup)
+    if type(callback)=='function' then effectGateways[callback]=wrapped end
+   end
+   return (hook :: any)(wrapped,dependencies(deps,false,count))
   end) end
  end
  if type(source.useInsertionEffect)~='function' and type(source.useLayoutEffect)=='function' then
@@ -484,6 +525,7 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
  end
  source.useCallback=Operations.dependencyHook(function(callback: any,deps: any,count: number?): any
   local wrapped=gateway(callback)
+  originals[wrapped]=callback
   local selected=react.useCallback(wrapped,dependencies(deps,true,count))
   -- Own gateways carry their source identity without a strong registry edge.
   return originals[selected] or selected
@@ -523,6 +565,7 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
    closed=true
    for box in boxes do box.callback,box.transform,box.after,box.reference=nil,nil,nil,nil end
    table.clear(wrappers);table.clear(dispatches);table.clear(originals);table.clear(refs);table.clear(refSources)
+   table.clear(effectGateways)
   end,
  }
 end

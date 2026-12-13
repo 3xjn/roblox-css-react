@@ -6,6 +6,84 @@ local records = require(runtime.Records)
 local arrays = require(runtime.Arrays)
 local props = ops.object()
 do
+	local wrapped, calls, cleaned = nil, 0, {}
+	local bridge = require(runtime.SourceReact).create({
+		useRef=function() return {} end,
+		useLayoutEffect=function() end,
+		useEffect=function(fn) return fn end,
+		useCallback=function(fn) return fn end,
+	},nil,nil)
+	local function effect()
+		calls+=1
+		local id=calls
+		return function() table.insert(cleaned,id) end
+	end
+	wrapped=bridge.react.useEffect(effect)
+	assert(bridge.react.useEffect(effect)==wrapped)
+	assert(bridge.react.useCallback(effect)==effect)
+	local a,b=wrapped(),wrapped()
+	b()
+	a()
+	assert(calls==2 and cleaned[1]==2 and cleaned[2]==1)
+	bridge.destroy()
+	wrapped()
+	b()
+	assert(calls==2 and #cleaned==2)
+end
+do
+	-- Model the native commit boundary separately from source hook calls.
+	local current, bridge, render
+	local function inputs(_, vector) return vector end
+	bridge = require(runtime.SourceReact).create({
+		useRef=function() current.refs+=1 return current.ref end,
+		useLayoutEffect=function(fn) current.effects+=1 current.commit=fn end,
+		useMemo=inputs,
+		useEffect=inputs,
+	},function(tag) return tag end,nil)
+	local function fiber() return {refs=0,effects=0,ref={}} end
+	local function noop() end
+	local function memo(value)
+		return ops.callWithArray(bridge.react.useMemo,nil,noop,{value},1)
+	end
+	local component=ops.functionSlots(function(_,_,p)
+		local first=memo(p.a)
+		assert(bridge.react.useEffect(noop)==nil)
+		if p.nested then
+			local outer=current
+			current=p.nested
+			render({a=5,b=6})
+			current=outer
+		end
+		if p.fail then error(p.fail,0) end
+		local last=memo(p.b)
+		current.first,current.last=first,last
+	end,"Fixture",1,"ordinary")
+	render=bridge.nativeElement(component,{})
+	local outer,inner=fiber(),fiber()
+	current=outer
+	render({a=1,b=2,nested=inner})
+	assert(outer.refs==1 and outer.effects==1 and inner.refs==1 and inner.effects==1)
+	local first,last=outer.first,outer.last
+	inner.commit()
+	outer.commit()
+	render({a=3,b=2})
+	assert(outer.first~=first and outer.last==last)
+	local reason={}
+	local ok,err=pcall(render,{a=4,b=9,fail=reason})
+	assert(not ok and err==reason)
+	render({a=1,b=2})
+	assert(outer.first==first and outer.last==last)
+	local nested=inner.first
+	render({a=1,b=8,nested=inner})
+	assert(inner.first==nested and outer.first==first and outer.last~=last)
+	outer.commit()
+	local committed=outer.ref.current
+	render({a=6,b=7})
+	bridge.destroy()
+	outer.commit()
+	assert(outer.ref.current==committed)
+end
+do
 	local build=ops.computedShape(3)
 	local first=build({"x",1,"y",2,"z",3})
 	ops.remove(first,"x")
