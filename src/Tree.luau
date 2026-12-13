@@ -126,11 +126,17 @@ function Tree.create(host: Css.Host)
 		table.clear(records)
 		host:destroy()
 	end
-	local function apply(entries: { Entry }, roots: { Key })
+	local function apply(entries: { Entry }, roots: { Key }?)
 		local desired: { [Key]: boolean } = {}
 		for _, entry in entries do
-			desired[entry.key] = true
 			local previous = records[entry.key]
+			if not roots then
+				-- The reconciler proved the entire topology was unchanged.
+				-- Check all identities before writing even the first property.
+				entry.parent = assert(previous, "Unknown CSS patch target").parent
+				continue
+			end
+			desired[entry.key] = true
 			-- Detach moved nodes first: an old ancestor can become a descendant.
 			-- Retained children also survive deletion of their old parents.
 			if previous and previous.parent ~= entry.parent then
@@ -169,6 +175,7 @@ function Tree.create(host: Css.Host)
 				previous.props = entry.props
 			end
 		end
+		if not roots then return end
 		for key, record in table.clone(records) do
 			if not desired[key] then
 				host:remove(record.node)
@@ -188,12 +195,12 @@ function Tree.create(host: Css.Host)
 		end
 		host:reorder(nil, rootNodes)
 	end
-	function controller.commit(elements: { Element })
+	local function commit(elements: { Element }, propertiesOnly: boolean)
 		assert(not destroyed, "CSS tree controller has been destroyed")
 		assert(not committing, "Reentrant CSS tree commit")
 		local entries, roots = prepare(elements)
 		committing = true
-		local ok, failure = pcall(apply, entries, roots)
+		local ok, failure = pcall(apply, entries, if propertiesOnly then nil else roots)
 		committing = false
 		if not ok then
 			-- An unexpected host failure may have changed identity/parentage. Do
@@ -204,6 +211,12 @@ function Tree.create(host: Css.Host)
 			end
 			error(failure, 0)
 		end
+	end
+	function controller.commit(elements: { Element })
+		commit(elements, false)
+	end
+	function controller.commitProperties(changes: { Element })
+		if #changes > 0 then commit(changes, true) end
 	end
 	function controller.getNode(key: Key): Css.Node?
 		local record = if not destroyed then records[key] else nil

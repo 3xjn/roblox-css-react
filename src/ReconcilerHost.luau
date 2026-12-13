@@ -26,6 +26,7 @@ export type Container = {
 	kind: "root",
 	children: { Node },
 	elements: { Tree.Element },
+	order: { Node }?,
 	controller: Tree.Controller,
 	nextId: number,
 	closed: boolean,
@@ -42,6 +43,7 @@ export type Node = {
 	parent: (Container | Node)?,
 	children: { Node },
 	props: Css.NodeOptions,
+	pendingProps: boolean?,
 	value: string?,
 	bindTarget: Target.Binder?,
 	labelable: boolean,
@@ -135,12 +137,14 @@ local function prepareUpdate(node: Node, tag: string, props: Props): Update?
 		and previous.id == props.id
 		and previous.className == (props.className or "")
 		and previous.text == content(props)
-		and node.bindTarget == props.bindTarget
 		and node.labelable == (props.labelable == true)
 		and sameMap(previous.attributes, props.attributes)
 		and sameMap(previous.states, props.states)
 		and (not nextProps or Css.InlineStyle.equal(previous.inlineStyle, nextProps.inlineStyle))
 	then
+		if node.bindTarget ~= props.bindTarget then
+			return { props = previous, bindTarget = props.bindTarget, labelable = node.labelable }
+		end
 		return nil
 	end
 	return {
@@ -161,6 +165,7 @@ local function detach(child: Node)
 		assert(index, "CSS renderer child is missing from its parent")
 		table.remove(parent.children, index)
 		child.parent = nil
+		owner(parent).order = nil
 		owner(parent).dirty = true
 	end
 end
@@ -185,14 +190,17 @@ local function insert(parent: Parent, child: Node, before: Node?)
 	local index = if before then table.find(parent.children, before) else #parent.children + 1
 	table.insert(parent.children, assert(index), child)
 	child.parent = parent
+	root.order = nil
 	root.dirty = true
 end
 
-local function describe(nodes: { Node }, bindings: { [number]: Target.Binder }): ({ Tree.Element }, boolean)
+local function describe(nodes: { Node }, bindings: { [number]: Target.Binder }, order: { Node }): ({ Tree.Element }, boolean)
 	local result = {}
 	local hasLabels = false
 	for _, node in nodes do
 		assert(node.kind == "element", "CSS renderer document roots must be elements")
+		table.insert(order, node)
+		node.pendingProps = nil
 		local props = table.clone(node.props)
 		if node.bindTarget then
 			bindings[node.key] = node.bindTarget
@@ -219,7 +227,7 @@ local function describe(nodes: { Node }, bindings: { [number]: Target.Binder }):
 			assert(props.text == nil or props.text == "", "CSS text children conflict with leading text")
 			props.text = table.concat(text)
 		end
-		local children, childLabels = describe(elements, bindings)
+		local children, childLabels = describe(elements, bindings, order)
 		hasLabels = hasLabels or childLabels
 		table.insert(
 			result,
@@ -227,6 +235,20 @@ local function describe(nodes: { Node }, bindings: { [number]: Target.Binder }):
 		)
 	end
 	return result, hasLabels
+end
+
+-- Keep preorder so host writes and binding lifetimes follow the full commit.
+-- Text fragments and label associations require the complete description.
+local function changes(nodes: { Node }, bindings: { [number]: Target.Binder }, _order: { Node }): ({ Tree.Element }, boolean)
+	local result: { Tree.Element } = {}
+	for _, node in nodes do
+		if node.bindTarget then bindings[node.key] = node.bindTarget end
+		if node.pendingProps then
+			table.insert(result, { key = node.key, props = table.clone(node.props) })
+			node.pendingProps = nil
+		end
+	end
+	return result, false
 end
 
 function Host.createContainer(host: Css.Host, onDiagnostic: ((string) -> ())?): Container
@@ -280,13 +302,17 @@ function Host.commit(container: Container): (boolean, string?)
 	-- a mutation made during this commit remains dirty for its own commit.
 	container.dirty = false
 	local desired: { [number]: Target.Binder } = {}
-	local ok, result, hasLabels = pcall(describe, container.children, desired)
+	local retained = container.order
+	local order = retained or {}
+	local ok, result, hasLabels = pcall(if retained then changes else describe, retained or container.children, desired, order)
 	if ok then
+		container.order = if hasLabels then nil else order
 		local elements = result :: { Tree.Element }
 		ok, result = pcall(function()
 			local failures = releaseBindings(container, desired)
 			assert(#failures == 0, table.concat(failures, "; "))
-			container.controller.commit(elements)
+			if retained then container.controller.commitProperties(elements)
+			else container.controller.commit(elements) end
 			-- Unrelated roots retain no association snapshot. Label roots reuse the
 			-- description already prepared for this commit, without another walk.
 			container.elements = if hasLabels then elements else {}
@@ -388,6 +414,7 @@ function Host.commit(container: Container): (boolean, string?)
 	end
 	container.committing = false
 	if not ok then
+		container.order = nil
 		container.dirty = true
 		local reason = tostring(result)
 		if container.onDiagnostic then
@@ -408,6 +435,7 @@ function Host.destroy(container: Container)
 	local failures = releaseBindings(container, {})
 	local ok, failure = pcall(container.controller.destroy)
 	table.clear(container.children)
+	container.order = nil
 	container.elements = {}
 	if not ok then
 		table.insert(failures, tostring(failure))
@@ -489,6 +517,14 @@ function Host.createConfig(): { [string]: any }
 		end,
 		commitMount = function() end,
 		commitUpdate = function(node: Node, payload: Update)
+			if payload.props.tag == "label" or payload.props.tag ~= node.props.tag then
+				node.owner.order = nil
+			elseif node.props ~= payload.props and node.owner.order then
+				node.pendingProps = true
+				for _, child in node.children do
+					if child.kind == "text" then node.owner.order = nil break end
+				end
+			end
 			node.props = payload.props
 			node.bindTarget = payload.bindTarget
 			node.labelable = payload.labelable
@@ -498,14 +534,17 @@ function Host.createConfig(): { [string]: any }
 			return type(props.children) == "string" or type(props.children) == "number"
 		end,
 		resetTextContent = function(node: Node)
+			node.owner.order = nil
 			node.props.text = ""
 			node.owner.dirty = true
 		end,
 		commitTextUpdate = function(node: Node, _old: string, text: string)
+			node.owner.order = nil
 			node.value = text
 			node.owner.dirty = true
 		end,
 		clearContainer = function(container: Container)
+			container.order = nil
 			if #container.children > 0 then
 				container.dirty = true
 			end
