@@ -65,7 +65,7 @@ local function readCapture(ops: any, options: any): boolean
 	if type(options) == "boolean" then return options end
 	return if Nulls.isNullish(options) then false else ops.truthy(ops.get(options, "capture"))
 end
-local function add(target: any, kind: any, callback: any, options: any)
+local function listen(target: any, kind: any, callback: any, options: any): () -> ()
 	local current = targetState(target)
 	local ops = current.realm.ops
 	local text = ops.string(kind)
@@ -81,7 +81,10 @@ local function add(target: any, kind: any, callback: any, options: any)
 			settings.signal = resolve(signal)
 		end
 	end
-	current.dispatcher.listen(target, text, callback, settings)
+	return current.dispatcher.listen(target, text, callback, settings)
+end
+local function add(target: any, kind: any, callback: any, options: any)
+	listen(target, kind, callback, options)
 end
 local function remove(target: any, kind: any, callback: any, options: any)
 	local current = targetState(target)
@@ -238,6 +241,7 @@ function SourceEvents.create(ops: any, options: any?): any
 	end
 	return {
 		Event = Event, PointerEvent = PointerEvent, EventTarget = EventTarget, attach = attach,
+		listenHost = listen,
 		addEventListener = add, removeEventListener = remove, dispatchEvent = dispatch,
 		adoptEvent = wrap,
 		listenerCount = function(): number

@@ -263,6 +263,9 @@ function DomElements.bindEvent(element: any, kind: string, callback: (any) -> ()
 	local events = assert(live(element).options).events
 	if not events then return nil end
 	local listener = Operations.registerNative(function(event: any) callback(event) end, "free", kind, 1)
+	-- The document can detach its targets before React unmounts. Retain
+	-- the dispatcher's idempotent release without re-entering a dead target.
+	if events.listenHost then return events.listenHost(element, kind, listener, false) end
 	events.addEventListener(element, kind, listener, false)
 	return function() events.removeEventListener(element, kind, listener, false) end
 end
