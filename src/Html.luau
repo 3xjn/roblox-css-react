@@ -788,6 +788,13 @@ function Html.toHostProps(props: Props?, tag: string?, environment: Props?): Pro
 			end
 		end
 		Target.registerUpdate(host.bindTarget, descriptor)
+	elseif environment and environment.sourceElements and environment.createTarget and not host.bindTarget then
+		-- A passive ancestor or sibling can still be reached by DOM traversal.
+		local createTarget = environment.createTarget
+		host.bindTarget = function(target: GuiObject, context: any)
+			local boundary = createTarget(target, context, tag)
+			return boundary.release
+		end
 	end
 	return host
 end

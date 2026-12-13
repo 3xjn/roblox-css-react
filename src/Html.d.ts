@@ -50,25 +50,27 @@ export interface DomElementProxy {
   readonly isConnected:boolean;
   readonly offsetParent:DomElementProxy|null;
   readonly textContent:string;
-  getBoundingClientRect(): DomRect;
-  getClientRects():readonly DomRect[];
-  setPointerCapture(pointerId: number): void;
-  releasePointerCapture(pointerId: number): void;
-  hasPointerCapture(pointerId: number): boolean;
-  focus(): void;
-  blur(): void;
-  contains(target: unknown): boolean;
-  getAttribute(name: string): string | undefined;
-  setAttribute(name:string,value:unknown):void;
-  removeAttribute(name:string):void;
-  hasAttribute(name: string): boolean;
-  matches(selector: string): boolean;
-  closest(selector:string):DomElementProxy|null;
-  querySelector<T extends DomElementProxy=DomElementProxy>(selector:string):T|null;
-  querySelectorAll(selector:string):readonly DomElementProxy[];
-  getRootNode():unknown;
-  addEventListener(type: string, listener: (event: unknown) => void, options?: unknown): () => void;
-  removeEventListener(type: string, listener: (event: unknown) => void, options?: unknown): void;
+  // DomElements binds each proxy method once. A colon call would pass the
+  // receiver a second time and shift every browser argument by one.
+  getBoundingClientRect(this: void): DomRect;
+  getClientRects(this: void):readonly DomRect[];
+  setPointerCapture(this: void, pointerId: number): void;
+  releasePointerCapture(this: void, pointerId: number): void;
+  hasPointerCapture(this: void, pointerId: number): boolean;
+  focus(this: void): void;
+  blur(this: void): void;
+  contains(this: void, target: unknown): boolean;
+  getAttribute(this: void, name: string): string | undefined;
+  setAttribute(this: void, name:string,value:unknown):void;
+  removeAttribute(this: void, name:string):void;
+  hasAttribute(this: void, name: string): boolean;
+  matches(this: void, selector: string): boolean;
+  closest(this: void, selector:string):DomElementProxy|null;
+  querySelector<T extends DomElementProxy=DomElementProxy>(this: void, selector:string):T|null;
+  querySelectorAll(this: void, selector:string):readonly DomElementProxy[];
+  getRootNode(this: void):unknown;
+  addEventListener(this: voidtype: string, listener: (event: unknown) => void, options?: unknown): () => void;
+  removeEventListener(this: void, type: string, listener: (event: unknown) => void, options?: unknown): void;
   readonly [name: string]: unknown;
 }
 

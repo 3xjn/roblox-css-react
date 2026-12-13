@@ -1,3 +1,4 @@
+--!optimize 2
 --!strict
 
 -- ECMA-262 String search over Unicode scalar strings. Native plain byte
@@ -64,6 +65,23 @@ function Strings.includes(value: string, search: string, from: number?): boolean
 	length(search)
 	local start = boundary(value, position(from, 0, size), size)
 	return search == "" or string.find(value, search, start, true) ~= nil
+end
+
+function Strings.lastIndexOf(value: string, search: string, from: number?): number
+	local size = length(value)
+	length(search)
+	local limit = position(if from ~= from then nil else from, size, size)
+	if search == "" then return limit end
+	local lastByte, exact = boundary(value, limit, size)
+	if not exact then lastByte -= 1 end
+	local match = 0
+	while true do
+		local found = string.find(value, search, match + 1, true)
+		if not found or found > lastByte then break end
+		match = found
+	end
+	if match == 0 then return -1 end
+	return if size == #value then match - 1 else length(value:sub(1, match - 1))
 end
 
 function Strings.endsWith(value: string, search: string, untilPosition: number?): boolean

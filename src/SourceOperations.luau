@@ -1,3 +1,4 @@
+--!optimize 2
 --!strict
 -- Operations on declaration-backed JavaScript values. Native functions and
 -- opaque objects enter through explicit ABI/schema registration; the runtime
@@ -1479,6 +1480,11 @@ method(numberFields, "toPrecision", 1, function(receiver: any, digits: any): str
 	places = if places < 0 then math.ceil(places) else math.floor(places)
 	if places < 1 or places > 100 then return Operations.intrinsicError("RangeError", "toPrecision digits must be between 1 and 100") end
 	return require(script.Parent.SourceDecimal).toPrecision(receiver, places)
+end)
+method(stringFields, "lastIndexOf", 1, function(receiver: any, search: any, position: any): number
+	Operations.requireObject(receiver)
+	return Strings.lastIndexOf(Operations.string(receiver), Operations.string(search),
+		if position == nil then nil else Operations.number(position))
 end)
 for _, name in { "startsWith", "includes", "endsWith" } do
 	method(stringFields, name, 1, function(receiver: any, search: any, position: any): boolean
