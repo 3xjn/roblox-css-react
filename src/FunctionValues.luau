@@ -11,7 +11,21 @@ local metadata: { [any]: Entry } = setmetatable({}, { __mode = "k" }) :: any
 local dispatchers: { [any]: (any, any) -> any } = setmetatable({}, { __mode = "kv" }) :: any
 function FunctionValues.isSource(value: any): boolean return dispatchers[value] ~= nil end
 local function properties(current: Entry): any
-	return if current.sourceStore then assert(current.sourceStore.value, "Source callable property ownership was released") else current.properties
+	if not current.sourceStore then return current.properties end
+	local store = current.sourceStore
+	if store.state then return store.state.properties end
+	return assert(store.value, "Source callable property ownership was released")
+end
+-- A closure owns the state. Only weak links may point back to it from
+-- metadata, including the resolver used by the source 'in' operator.
+local weakValues = { __mode = "v" }
+function FunctionValues.deferredSource(value: any, dispatch: (any, any) -> any, state: any, receiver: boolean)
+	local current: Entry = { sourceStore = setmetatable({ state = state }, weakValues), properties = nil, receiver = receiver }
+	metadata[value] = current
+	dispatchers[value] = dispatch
+	Properties.register(value, function(key: any): boolean
+		return Records.hasOwn(properties(current), key)
+	end)
 end
 local function entry(value: any): Entry
 	assert(type(value) == "function" or metadata[value] ~= nil, "Callable tables need explicit FunctionValues.callable registration")

@@ -238,9 +238,28 @@ function Operations.call(callback: any, receiver: any, args: any): any
 	assert(type(callback) == "function", "TypeError: source call target is not callable")
 	return Functions.invokePacket(callback, receiver, "dynamic", args, nil, true)
 end
+-- Most render callbacks are called without ever being inspected. Materialize
+-- the descriptor store once, shared by both source and host property access.
+local sourceState = {
+	__index = function(state: any, key: any): any
+		if key ~= "properties" then return nil end
+		local store = Records.adopt({}, {})
+		Records.setReceiver(store, state.value)
+		Records.defineDescriptor(store, "length", { kind = "data", value = state.length, writable = false, enumerable = false, configurable = true })
+		Records.defineDescriptor(store, "name", { kind = "data", value = state.name, writable = false, enumerable = false, configurable = true })
+		if state.form == "ordinary" then
+			local parent = Records.adopt({}, {})
+			Records.defineDescriptor(parent, "constructor", { kind = "data", value = state.value, writable = true, enumerable = false, configurable = true })
+			Records.defineDescriptor(store, "prototype", { kind = "data", value = parent, writable = true, enumerable = false, configurable = false })
+		end
+		state.properties = store
+		return store
+	end,
+}
 function Operations.functionValue(callback: any, name: string, length: number, form: string): any
 	assert(form == "ordinary" or form == "arrow" or form == "method" or form == "asyncOrdinary" or form == "asyncArrow" or form == "asyncMethod", "Unknown source callable kind")
-	local state = { callback = callback, form = form, properties = Records.adopt({}, {}) }
+	assert(type(name) == "string" and length >= 0 and length % 1 == 0, "Invalid source function metadata")
+	local state: any = setmetatable({ callback = callback, form = form, name = name, length = length }, sourceState)
 	local function dispatch(receiver: any, args: any): any
 		return (state.callback :: (any, any, any) -> any)(if state.form == "arrow" or state.form == "asyncArrow" then nil else receiver, args, nil)
 	end
@@ -248,18 +267,10 @@ function Operations.functionValue(callback: any, name: string, length: number, f
 		if state.form == "method" or state.form == "asyncMethod" then return dispatch((...), packet(select(2, ...))) end
 		return dispatch(nil, packet(...))
 	end
-	Functions.named(value, name, length, form == "method" or form == "asyncMethod")
-	Functions.source(value, dispatch, state.properties)
+	state.value = value
+	Functions.deferredSource(value, dispatch, state, form == "method" or form == "asyncMethod")
 	state.dispatch = dispatch
 	sourceFunctions[value] = state
-	Records.setReceiver(state.properties, value)
-	Records.defineDescriptor(state.properties, "length", { kind = "data", value = length, writable = false, enumerable = false, configurable = true })
-	Records.defineDescriptor(state.properties, "name", { kind = "data", value = name, writable = false, enumerable = false, configurable = true })
-	if form == "ordinary" then
-		local parent = Records.adopt({}, {})
-		Records.defineDescriptor(parent, "constructor", { kind = "data", value = value, writable = true, enumerable = false, configurable = true })
-		Records.defineDescriptor(state.properties, "prototype", { kind = "data", value = parent, writable = true, enumerable = false, configurable = false })
-	end
 	return value
 end
 function Operations.asyncFunctionValue(_callback: any, _name: string, _length: number, _form: string): never
