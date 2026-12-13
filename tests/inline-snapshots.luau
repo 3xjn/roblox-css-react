@@ -21,6 +21,30 @@ local function check(style)
 	return inline
 end
 
+local shape = ops.computedShape(3)
+local function projected(width, name)
+	return shape({"width", width, "marginLeft", 2, name, "absolute"})
+end
+local initial = check(projected("10%", "position"))
+for i=1,8 do check({marginLeft=100+i}) end
+local nextRecord = projected("20%", "position")
+local changed = check(nextRecord)
+assert(changed.declarations[2]==initial.declarations[2], "Stable declaration lost after scalar eviction")
+assert(changed.declarations[1]~=initial.declarations[1])
+ops.set(nextRecord,"marginLeft",nil)
+assert(#check(nextRecord).declarations==2)
+ops.remove(nextRecord,"width")
+ops.define(nextRecord,"width","30%")
+assert(check(nextRecord).declarations[2].property=="width")
+assert(check(projected("40%","--position")).declarations[3].property=="--position")
+local dynamic=projected("50%","position")
+check(dynamic)
+local reads=0
+ops.defineAccessor(dynamic,"width",ops.functionSlots(function()
+	reads+=1
+	return reads.."%"
+end,"get",0,"method"),nil,true,true)
+assert(read(dynamic).declarations[1].value=="1%" and read(dynamic).declarations[1].value=="2%" and reads==2)
 local style = ops.object()
 ops.define(style, "transform", "translateX(50%) rotate(45deg)")
 ops.define(style, "width", "10%")

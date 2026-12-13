@@ -236,19 +236,16 @@ local function parseSingleToken(raw: string): any
 	if functionName then
 		return { kind = "function", value = functionName, children = parseTokens(argument) }
 	end
-	local numOnly = trimmed:match("^(-?%d+%.?%d*)$") or trimmed:match("^(-?%.%d+)$")
-	if numOnly then
-		return { kind = "number", value = numOnly }
-	end
-	local pct = trimmed:match("^(-?%d+%.?%d*)%%$") or trimmed:match("^(-?%.%d+)%%$")
-	if pct then
-		return { kind = "percentage", value = pct }
-	end
-	local numPart, unitPart = trimmed:match("^(-?%d+%.?%d*)([a-zA-Z]+)$")
-	if not numPart then
-		numPart, unitPart = trimmed:match("^(-?%.%d+)([a-zA-Z]+)$")
-	end
-	if numPart and unitPart then
+	-- CSS consumes an exponent only when it has digits. The 'e' in
+	-- dimensions such as 1em belongs to the unit. Keep the exact number
+	-- text, including small percentages emitted by JS template strings.
+	local at = trimmed:match("^[+-]?%d*%.%d+()") or trimmed:match("^[+-]?%d+()")
+	if at then
+		at = trimmed:match("^[eE][+-]?%d+()", at) or at
+		local numPart, unitPart = trimmed:sub(1, at-1), trimmed:sub(at)
+		if unitPart == "" then return { kind = "number", value = numPart } end
+		if unitPart == "%" then return { kind = "percentage", value = numPart } end
+		if not unitPart:match("^[a-zA-Z]+$") then return { kind = "word", value = trimmed } end
 		local unit = unitPart:lower()
 		local syntaxType = if unit == "s" or unit == "ms" or unit == "deg" or unit == "rad" or unit == "grad" or unit == "turn"
 			then nil
@@ -304,7 +301,6 @@ local function normalizeStyle(value: any, cache: InlineSnapshots.Cache?): StyleO
 		return nil
 	end
 	local entries: { StyleObjects.Entry } = {}
-	local keys = if Records.owns(value) then Records.keys(value) else nil
 	local function parse(rawName: any, setting: any)
 		if type(rawName) ~= "string" then
 			return
@@ -351,11 +347,13 @@ local function normalizeStyle(value: any, cache: InlineSnapshots.Cache?): StyleO
 		end
 	end
 	local function addProp(name: any, setting: any)
-		if cache and type(name) == "string" then cache(name, setting, entries, parse)
+		if cache and type(name) == "string" then cache.append(name, setting, entries, parse)
 		else parse(name, setting) end
 	end
-	if keys then
-		for _, k in keys do
+	if cache and Operations.isPlain(value) then
+		cache.project(Records.iterationKeys(value), value, entries, parse)
+	elseif Records.owns(value) then
+		for _, k in Records.keys(value) do
 			addProp(k, Operations.get(value, k))
 		end
 	else
