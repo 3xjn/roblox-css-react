@@ -289,7 +289,13 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
  local function make(tag: any,props: any,key: any): any
   assert(not closed,'Source React runtime is destroyed')
   local config: Html.Props={}
-  for _,name in keys(props) do if name~='ref' then config[name]=read(props,name) end end
+  if Operations.isPlain(props) then
+   -- The native config is an ephemeral dictionary. Keep the ordered source
+   -- props for reflection, including explicit undefined and symbol keys.
+   Records.writeConfig(props,config,'ref')
+  else
+   for _,name in keys(props) do if name~='ref' then config[name]=read(props,name) end end
+  end
   config.children=renderNode(config.children)
   local tagState=info(tag,objectToken)
   if tagState and tagState.kind=='consumer' and type(config.children)=='function' then
@@ -349,12 +355,17 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
   end
   local key=sourceKey(config,explicit)
   local props=config
+  local plain=Operations.isPlain(config)
   local hasKey=if Records.owns(config) then Operations.binary('in','key',config) else config.key~=nil
   if hasKey then
-   props=Operations.object()
-   local names=if Records.owns(config) then Operations.keys(config) else keys(config)
-   for _,name in names do if name~='key' then Operations.define(props,name,read(config,name)) end end
-  elseif Records.owns(config) then
+   if plain then
+    props=sourceCopy(config,{key=true})
+   else
+    props=Operations.object()
+    local names=if Records.owns(config) then Operations.keys(config) else keys(config)
+    for _,name in names do if name~='key' then Operations.define(props,name,read(config,name)) end end
+   end
+  elseif not plain and Records.owns(config) then
    for _,name in keys(config) do
     local desc=Operations.getOwnPropertyDescriptor(config,name)
     assert(name=='ref' or Operations.binary('in','value',desc),'JSX config with deferred accessors needs a native lazy-props bridge')

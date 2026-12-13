@@ -155,6 +155,14 @@ recordMetatable = {
 function Records.isPlain(value: any): boolean
 	return getmetatable(value) == recordMetatable and metadata[value] ~= nil
 end
+-- Project ordinary string data into React's native config without exposing
+-- metadata or creating a JavaScript array of names for an internal read.
+function Records.writeConfig(record: any, target: any, except: string)
+	for _, entry in ledger(record).order do
+		local key = entry.key
+		if type(key) == "string" and key ~= except then target[key] = rawget(record, key) end
+	end
+end
 -- With ordinary data properties on both sides, no user code can observe the
 -- copy order. Enumeration orders indices and symbols when the result is read.
 -- Walk presence entries (not raw values) to preserve explicit undefined.

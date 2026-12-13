@@ -21,6 +21,10 @@ do
 	local keys = records.ownKeys(target)
 	assert(keys[1] == "2" and keys[2] == "9" and keys[3] == "original" and keys[4] == "empty" and keys[5] == symbol)
 	assert(records.hasOwn(target, "empty") and ops.get(target, symbol) == false)
+	assert(ops.isPlain(target))
+	local config = {}
+	records.writeConfig(target, config, "original")
+	assert(config.original == nil and config[symbol] == nil and config["2"] == "two")
 	local rest = ops.objectRest(input, {"empty", symbol})
 	assert(not records.hasOwn(rest, "empty") and not records.hasOwn(rest, symbol) and rest["9"] == "nine")
 	local reads = 0
@@ -30,6 +34,7 @@ do
 	end, "get", 0, "method"), nil, true, true)
 	ops.spreadObject(target, input)
 	assert(reads == 1 and target.dynamic == 10)
+	assert(not ops.isPlain(input))
 end
 local evaluations, fallback = 0, 0
 local projection = ops.functionValue(function(_, args)

@@ -818,6 +818,9 @@ function Operations.arraySpread(value: any, input: any)
 		Arrays.push(value, step.value)
 	end
 end
+function Operations.isPlain(value: any): boolean
+	return not nativeObjects[value] and Records.isPlain(value)
+end
 function Operations.copyPlain(target: any, source: any, skip: any?, stringsOnly: boolean?): boolean
 	if not Records.isPlain(source) or nativeObjects[source] or not Records.isPlain(target)
 		or nativeObjects[target] or table.isfrozen(target) then return false end
