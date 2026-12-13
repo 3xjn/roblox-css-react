@@ -1272,8 +1272,8 @@ function Operations.objectRest(value: any, exclusions: any): any
 	Operations.requireObject(value)
 	local skipped = {}
 	for _, excluded in exclusions do skipped[keyOf(excluded)] = true end
+	if Operations.isPlain(value) then return Records.restData(value, skipped) end
 	local result = Operations.object()
-	if Operations.copyPlain(result, value, skipped) then return result end
 	for _, name in ownKeys(value) do
 		if not skipped[name] and enumerable(value, name) then Operations.define(result, name, Operations.get(value, name)) end
 	end
@@ -1852,9 +1852,7 @@ function Operations.readPattern(names: {string}, rest: boolean): (any) -> ...any
 		if ordinary and Records.isPlain(value) and not nativeObjects[value] then
 			Records.readPlainPattern(value, keys, result)
 			if rest then
-				local tail = Operations.object()
-				Records.copyData(tail, value, excluded)
-				result[count] = tail
+				result[count] = Records.restData(value, excluded)
 			end
 		else
 			for index, key in keys do result[index] = Operations.get(value, key) end

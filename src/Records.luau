@@ -185,16 +185,15 @@ function Records.writeConfig(record: any, target: any, except: string)
 		if type(key) == "string" and key ~= except then target[key] = rawget(record, key) end
 	end
 end
--- A host element needs two independent snapshots: ordered source props
--- and an ephemeral native dictionary. Copy only ledger-owned data. Share
--- the original order until a filtered property forces a separate layout.
-function Records.snapshotConfig(record: any, skip: {[string]: boolean}): (any, any)
+-- Project ordinary data into a fresh record. Rest bindings include symbols,
+-- whereas native configs only accept strings. Share order until a key drops.
+local function filteredData(record: any, skip: {[any]: boolean}, stringsOnly: boolean): any
 	local input = ledger(record)
 	local values: any = {}
 	local filtered: Ledger? = nil
 	for i, entry in input.order do
 		local key = entry.key
-		if type(key) == "string" and not skip[key] then
+		if (not stringsOnly or type(key) == "string") and not skip[key] then
 			values[key] = rawget(record, key)
 			if filtered then
 				filtered.present[key] = entry
@@ -215,6 +214,13 @@ function Records.snapshotConfig(record: any, skip: {[string]: boolean}): (any, a
 		input.shared = true
 		metadata[values] = {order = input.order, present = input.present, shared = true}
 	end
+	return values
+end
+function Records.restData(record: any, skip: {[any]: boolean}): any
+	return setmetatable(filteredData(record, skip, false), recordMetatable)
+end
+function Records.snapshotConfig(record: any, skip: {[string]: boolean}): (any, any)
+	local values = filteredData(record, skip, true)
 	local native = table.clone(values)
 	return setmetatable(values, recordMetatable), native
 end
