@@ -175,6 +175,17 @@ function Records.writeConfig(record: any, target: any, except: string)
 		if type(key) == "string" and key ~= except then target[key] = rawget(record, key) end
 	end
 end
+-- Include explicit undefined and insertion order in a render dependency.
+-- The caller establishes ordinary records and supplies the value comparison.
+function Records.sameData(record: any, saved: any, same: (any, any) -> boolean): boolean
+	local a, b = ledger(record).order, ledger(saved).order
+	if #a ~= #b then return false end
+	for i, item in a do
+		local key = item.key
+		if not rawequal(key, b[i].key) or not same(rawget(record,key),rawget(saved,key)) then return false end
+	end
+	return true
+end
 -- With ordinary data properties on both sides, no user code can observe the
 -- copy order. Enumeration orders indices and symbols when the result is read.
 -- Walk presence entries (not raw values) to preserve explicit undefined.

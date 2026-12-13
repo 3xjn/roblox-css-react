@@ -6,6 +6,70 @@ local records = require(runtime.Records)
 local arrays = require(runtime.Arrays)
 local props = ops.object()
 do
+	local executions, effects = 0,0
+	local left, right = ops.object(),ops.object()
+	ops.define(left,"a",false)
+	ops.define(left,"b",nil)
+	local constant = ops.nullReturn(ops.functionSlots(function() return require(runtime.Nulls).value end,"",0,"arrow"),"always")
+	ops.define(right,"fn",constant)
+	local project = ops.recordBuilder(ops,function(o,_,_,a,b)
+		executions += 1
+		local out = o.object()
+		for _,k in o.keys(a) do
+			local v = o.get(a,k)
+			o.callSlots(o.get(b,"fn"),b,1,v)
+			o.set(out,k,v)
+		end
+		return out
+	end)
+	local function run() return project(nil,nil,left,right) end
+	local initial = run()
+	ops.set(initial,"a",123)
+	local nextResult = run()
+	assert(initial ~= nextResult and nextResult.a == false and executions == 1 and records.hasOwn(nextResult,"b"))
+	ops.set(left,"a",-0.0)
+	assert(1/run().a == -math.huge and executions == 2)
+	ops.set(left,"a",0)
+	assert(1/run().a == math.huge and executions == 3)
+	ops.remove(left,"a")
+	ops.define(left,"a",0)
+	assert(ops.keys(run())[1] == "b" and executions == 4)
+	local release = ops.registerCall(constant,function() effects+=1 end)
+	run();run()
+	assert(effects == 4 and executions == 6)
+	release()
+	ops.set(right,"fn",ops.functionSlots(function() effects += 1 end,"",1,"arrow"))
+	run();run()
+	assert(effects == 8 and executions == 8)
+	ops.set(right,"fn",constant)
+	ops.defineAccessor(left,"a",ops.functionSlots(function() effects+=1;return 9 end,"",0,"method"),nil,true,true)
+	assert(run().a == 9 and run().a == 9 and effects == 10)
+end
+do
+	local calls = 0
+	local function state(x,y,mode)
+		return records.adopt({x=x,y=y,mode=mode},{"x","y","mode"})
+	end
+	local apply = ops.recordBuilder(ops,function(o,_,_,a)
+		calls += 1
+		local out,mode = o.object(),o.get(a,"mode")
+		local x = o.get(a,"x")
+		if o.strictEqual(mode,"index") then o.set(out,"v",o.get(x,0))
+		elseif o.strictEqual(mode,"identity") then o.set(out,"v",o.strictEqual(x,o.get(a,"y")))
+		else o.set(out,"v",o.truthy(x)) end
+		return out
+	end)
+	local x,y = arrays.adopt({1},1),arrays.adopt({2},1)
+	assert(apply(nil,nil,state(x,y,"opaque")).v)
+	assert(apply(nil,nil,state(y,x,"opaque")).v and calls == 1)
+	assert(not apply(nil,nil,state(false,x,"opaque")).v and calls == 2)
+	assert(apply(nil,nil,state(x,y,"index")).v == 1)
+	arrays.set(x,0,5)
+	assert(apply(nil,nil,state(x,y,"index")).v == 5)
+	assert(apply(nil,nil,state(x,x,"identity")).v and not apply(nil,nil,state(x,y,"identity")).v)
+	assert(calls == 6)
+end
+do
 	local function deps(...) return arrays.adopt({...},select("#",...)) end
 	local equal = ops.equalHookInputs
 	local token = {}

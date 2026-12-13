@@ -2271,5 +2271,27 @@ function Operations.registerBuiltinConstructors(): () -> ()
 end
 Objects.configure({ keys = objectStatics.keys, values = objectStatics.values, entries = objectStatics.entries,
 	assign = objectStatics.assign, hasOwn = objectStatics.hasOwn, freeze = objectStatics.freeze })
+local recordBuilder = require(script.Parent.RecordProjection)
+function Operations.untracked(value: any): any return value end
+function Operations.nullReturn(fn: any, guard: string): any
+	sourceFunctions[fn].nullReturn = guard
+	return fn
+end
+local function ordinary(fn: any): boolean
+	return type(fn) == "function" and not nativeCalls[fn] and not nativeObjects[fn]
+end
+local function pure(fn: any, owner: any, input: boolean, count: number, first: any): boolean
+	if fn == objectFields.hasOwnProperty then return input and count == 1 and type(first) == "string" end
+	if type(owner) == "string" and count == 0 then
+		return fn == stringFields.toLowerCase or fn == stringFields.toUpperCase or fn == stringFields.toString
+	end
+	local state = sourceFunctions[fn]
+	if not state then return false end
+	local guard = rawget(state,"nullReturn")
+	return guard == "always" or (guard == "null" and rawequal(first,Nulls.value))
+end
+function Operations.recordBuilder(provider: any, body: any): any
+	return recordBuilder(provider,body,pure,ordinary)
+end
 Records.configure(Operations.get, Operations.set, Operations.call, Operations.intrinsicError)
 return Operations

@@ -1,0 +1,102 @@
+--!optimize 2
+--!strict
+-- A closed record builder runs through this provider on a miss. Only the
+-- operations actually observed on that path can authorize reuse. Unknown
+-- operations execute normally and disqualify the invocation.
+local Records = require(script.Parent.Records)
+local Arrays = require(script.Parent.Arrays)
+local Objects = require(script.Parent.SourceObjects)
+local Nulls = require(script.Parent.Nulls)
+
+local function scalar(x: any): boolean
+	local t = type(x)
+	return t == "nil" or t == "number" or t == "boolean" or t == "string" or rawequal(x, Nulls.value)
+end
+
+local function copy(record: any): any
+	local out = Records.adopt({}, {})
+	Records.copyData(out,record)
+	return out
+end
+
+-- An array can only stay opaque on a traced path. Indexing it, comparing
+-- identities, passing it to arbitrary code or returning it disables reuse.
+-- Its contents and identity cannot affect truthiness or a constant callback.
+local function sameField(a: any,b: any): boolean
+	return Objects.is(a,b) or (Arrays.owns(a) and Arrays.owns(b))
+end
+
+return function(ops: any, body: any, pure: any, ordinary: any): any
+	local saved: any = nil
+	return function(receiver: any, target: any, a: any, b: any): any
+		if not ops.isPlain(a) or rawequal(a,b) or not (ops.isPlain(b) or scalar(b)) then
+			return body(ops, receiver, target, a, b)
+		end
+		local last = saved
+		if last and Objects.is(b,last.b)
+			and Records.sameData(a,last.left,sameField)
+			and (not last.right or Records.sameData(b,last.right,Objects.is)) then
+			local valid = true
+			for fn in last.calls do
+				if not ordinary(fn) then valid = false; break end
+			end
+			if valid then return copy(last.result) end
+		end
+		local eligible, output, calls = true, nil :: any, {}
+		local function input(owner: any): boolean
+			return rawequal(owner,a) or rawequal(owner,b)
+		end
+		local trace = setmetatable({
+			truthy = ops.truthy,
+			strictEqual = function(left: any,right: any)
+				if not scalar(left) or not scalar(right) then eligible = false end
+				return ops.strictEqual(left,right)
+			end,
+			object = function(parent: any)
+				if output or parent ~= nil then eligible = false end
+				output = ops.object(parent)
+				return output
+			end,
+			keys = function(owner: any)
+				if not input(owner) then eligible = false end
+				return ops.keys(owner)
+			end,
+			get = function(owner: any, key: any)
+				if not (input(owner) or scalar(owner)) or not scalar(key) then eligible = false end
+				local value = ops.get(owner,key)
+				-- Do not mistake a nested reference for a parameter on replay.
+				if rawequal(value,a) then eligible = false end
+				return value
+			end,
+			key = function(key: any)
+				if not scalar(key) then eligible = false end
+				return ops.key(key)
+			end,
+			set = function(owner: any,key: any,value: any)
+				if not rawequal(owner,output) or type(key) ~= "string" or key == "__proto__"
+					or not scalar(value) then eligible = false end
+				return ops.set(owner,key,value)
+			end,
+			binary = function(operator: string,x: any,y: any)
+				if not scalar(x) or not scalar(y) then eligible = false end
+				return ops.binary(operator,x,y)
+			end,
+			callSlots = function(fn: any,owner: any,count: number,...: any)
+				if eligible and ordinary(fn) and count == select("#",...)
+					and pure(fn,owner,input(owner),count,(...)) then
+					calls[fn] = true
+				else eligible = false end
+				return ops.callSlots(fn,owner,count,...)
+			end,
+		}, {__index=function(_,name)
+			eligible = false
+			return ops[name]
+		end})
+		local result = body(trace,receiver,target,a,b)
+		if eligible and output and rawequal(output,result) and ops.isPlain(result) then
+			saved = {b=b,left=copy(a),right=if scalar(b) then nil else copy(b),
+				calls=calls,result=copy(result)}
+		end
+		return result
+	end
+end
