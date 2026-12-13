@@ -325,13 +325,25 @@ local function keyOf(value: any): any
 	return if kind(primitive) == "symbol" then primitive else Operations.string(primitive)
 end
 Operations.key = keyOf
+function Operations.isPlainRecord(value: any): boolean
+	return not nativeObjects[value] and Records.isPlain(value)
+end
 function Operations.get(receiver: any, key: any): any
 	assert(not Nulls.isNullish(receiver), "TypeError: cannot read a property of null or undefined")
+	if type(receiver) == "table" and not nativeObjects[receiver] then
+		if key == "length" and Arrays.owns(receiver) then return Arrays.length(receiver) end
+		if type(key) == "string" and Records.isPlain(receiver) then
+			local value = rawget(receiver, key)
+			if value ~= nil then return value end
+		end
+	end
 	if type(key) == "number" and key >= 0 and key < 4294967295 and key % 1 == 0
 		and Arrays.owns(receiver) and not nativeObjects[receiver] and Arrays.has(receiver, key) then
 		return rawget(receiver, key + 1)
 	end
 	local name = keyOf(key)
+	local schema = nativeObjects[receiver]
+	if schema and schema.hasOwn(receiver, name) then return schema.get(receiver, name, receiver) end
 	if type(receiver) == "string" and name ~= "length" then
 		local methods = nativeObjects[stringPrototype]
 		if methods and methods.hasOwn(stringPrototype, name) then
@@ -351,6 +363,10 @@ function Operations.get(receiver: any, key: any): any
 		end
 	end
 	local owner, seen = receiver, {}
+	if schema then
+		seen[receiver] = true
+		owner = if schema.prototype then schema.prototype(receiver) else objectPrototype
+	end
 	while not Nulls.isNullish(owner) do
 		if isObject(owner) then
 			assert(not seen[owner], "Cyclic source prototype lookup")
@@ -368,6 +384,7 @@ function Operations.string(value: any): string
 	return Values.String(primitive)
 end
 function Operations.number(value: any): number
+	if type(value) == "number" then return value end
 	local primitive = Operations.toPrimitive(value, "number")
 	assert(kind(primitive) ~= "symbol", "TypeError: cannot convert a Symbol to a number")
 	return Values.Number(primitive)
@@ -723,6 +740,7 @@ function Operations.arraySpread(value: any, input: any)
 end
 function Operations.spreadObject(target: any, source: any)
 	if Nulls.isNullish(source) then return end
+	if not nativeObjects[target] and not nativeObjects[source] and Records.copyPlain(target, source) then return end
 	for _, name in ownKeys(source) do
 		if enumerable(source, name) then Operations.define(target, name, Operations.get(source, name)) end
 	end
@@ -763,6 +781,7 @@ function Operations.objectRest(value: any, exclusions: any): any
 	local skipped = {}
 	for _, excluded in exclusions do skipped[keyOf(excluded)] = true end
 	local result = Operations.object()
+	if not nativeObjects[value] and Records.copyPlain(result, value, skipped) then return result end
 	for _, name in ownKeys(value) do
 		if not skipped[name] and enumerable(value, name) then Operations.define(result, name, Operations.get(value, name)) end
 	end
@@ -786,8 +805,8 @@ function Operations.unary(operator: string, value: any): any
 	error(`Unsupported JavaScript unary operator {operator}`, 2)
 end
 local function strictEqual(left: any, right: any): boolean
-	if kind(left) ~= kind(right) then return false end
-	if type(left) == "number" and (left ~= left or right ~= right) then return false end
+	-- JS references, including callable tables and symbols, compare by identity.
+	-- rawequal also preserves numeric NaN and signed-zero semantics.
 	return rawequal(left, right)
 end
 local function looseEqual(left: any, right: any): boolean
@@ -866,12 +885,20 @@ function Operations.binary(operator: string, left: any, right: any): any
 		return ordinaryHasInstance(right, left)
 	end
 	if operator == "+" then
+		if type(left) == "number" and type(right) == "number" then return left + right end
+		if type(left) == "string" and type(right) == "string" then return left .. right end
 		local a = Operations.toPrimitive(left)
 		local b = Operations.toPrimitive(right)
 		if type(a) == "string" or type(b) == "string" then return Operations.string(a) .. Operations.string(b) end
 		return Operations.number(a) + Operations.number(b)
 	end
 	if operator == "<" or operator == ">" or operator == "<=" or operator == ">=" then
+		if type(left) == "number" and type(right) == "number" then
+			if operator == "<" then return left < right end
+			if operator == ">" then return left > right end
+			if operator == "<=" then return left <= right end
+			return left >= right
+		end
 		local a = Operations.toPrimitive(left, "number")
 		local b = Operations.toPrimitive(right, "number")
 		local result = if operator == "<" or operator == ">=" then less(a, b) else less(b, a)

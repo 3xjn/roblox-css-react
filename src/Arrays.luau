@@ -1,15 +1,28 @@
+--!optimize 2
 --!strict
 
 -- Values stay in native numeric slots. Only length and own-presence need a
 -- ledger; no undefined marker escapes a completed construction.
 type State = { length: number, present: { [number]: boolean }, named: { [any]: boolean }?, order: { any }? }
-local states: { [any]: State } = setmetatable({}, { __mode = "k" })
+-- Dense arrays (especially argument packets) only need their logical length.
+-- A present slot may contain nil. Never infer presence from the raw values.
+local states: { [any]: State | number } = setmetatable({}, { __mode = "k" })
 local Undefined, Hole = table.freeze({}), table.freeze({})
 local Arrays = {}
 local Nulls = require(script.Parent.Nulls)
+local function logicalLength(value: any): number
+	local data = states[value]
+	assert(data, "Native source arrays need adoption with an explicit length and presence")
+	return if type(data) == "number" then data else data.length
+end
 local function state(value: any): State
 	local result = states[value]
 	assert(result, "Native source arrays need adoption with an explicit length and presence")
+	if type(result) == "number" then
+		local expanded: State = { length = result, present = table.create(result, true) }
+		states[value] = expanded
+		return expanded
+	end
 	return result
 end
 local function size(value: number): number
@@ -34,9 +47,7 @@ local function truthy(value: any): boolean
 	return Nulls.truthy(value)
 end
 local metatable = {
-	__len = function(value: any): number
-		return state(value).length
-	end,
+	__len = logicalLength,
 	__newindex = function(value: any, index: any, item: any)
 		local data = state(value)
 		assert(
@@ -54,7 +65,7 @@ local metatable = {
 				return nil, nil
 			end
 			cursor += 1
-			if cursor > state(owner).length then
+			if cursor > logicalLength(owner) then
 				done, owner = true, nil
 				return nil, nil
 			end
@@ -62,7 +73,7 @@ local metatable = {
 		end
 	end,
 }
-local function attach(value: any, data: State): any
+local function attach(value: any, data: State | number): any
 	assert(type(value) == "table" and getmetatable(value) == nil, "Source arrays require a fresh plain native table")
 	assert(not table.isfrozen(value), "Frozen native arrays cannot be adopted")
 	states[value] = data
@@ -135,6 +146,14 @@ function Arrays.ownKeys(value: any): any
 	return result
 end
 function Arrays.adopt(value: any, length: number, present: { number }?): any
+	if not present and length <= 256 then
+		size(length)
+		for index in value do
+			assert(type(index) == "number" and index >= 1 and index <= length and index % 1 == 0,
+				"Native array fields disagree with declared slots")
+		end
+		return attach(value, length)
+	end
 	local data: State = { length = size(length), present = {} }
 	if present then
 		for _, index in present do
@@ -167,7 +186,7 @@ function Arrays.literal(value: any, length: number, holes: { number }?): any
 		end
 	end
 	local result = Arrays.adopt(value, length)
-	if holes then
+	if holes and #holes > 0 then
 		local data = state(result)
 		for _, index in holes do
 			data.present[index + 1] = nil
@@ -193,7 +212,7 @@ function Arrays.forward(): any
 	return forward
 end
 function Arrays.call(callback: any, args: any): any
-	return callback(table.unpack(args, 1, state(args).length))
+	return callback(table.unpack(args, 1, logicalLength(args)))
 end
 function Arrays.callOptional(callback: any, args: any): any
 	return if callback ~= nil then Arrays.call(callback, args) else nil
@@ -230,7 +249,7 @@ function Arrays.finish(value: any): any
 	return attach(value, data)
 end
 function Arrays.length(value: any): number
-	return state(value).length
+	return logicalLength(value)
 end
 function Arrays.values(value: any): any
 	state(value)
@@ -262,6 +281,8 @@ function Arrays.entries(value: any): any
 	}
 end
 function Arrays.has(value: any, index: number): boolean
+	local data = states[value]
+	if type(data) == "number" then return index >= 0 and index < data and index % 1 == 0 end
 	return state(value).present[index + 1] == true
 end
 function Arrays.remove(value: any, index: number): boolean

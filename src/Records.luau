@@ -155,6 +155,20 @@ recordMetatable = {
 function Records.isPlain(value: any): boolean
 	return getmetatable(value) == recordMetatable and metadata[value] ~= nil
 end
+-- Ordinary own fields have no accessors or descriptor side effects.
+-- Integer keys are sorted at enumeration, string and symbol order is stable.
+function Records.copyPlain(target: any, source: any, excluded: { [any]: boolean }?, stringsOnly: boolean?): boolean
+	if not Records.isPlain(source) or not Records.isPlain(target) or table.isfrozen(target) then return false end
+	local destination = ledger(target)
+	for _, entry in ledger(source).order do
+		local key = entry.key
+		if (not stringsOnly or type(key) == "string") and (not excluded or not excluded[key]) then
+			append(destination, key)
+			rawset(target, key, rawget(source, key))
+		end
+	end
+	return true
+end
 function Records.descriptor(record: any, key: any): any
 	local name = normalize(key)
 	if not ledger(record).present[name] then return nil end
