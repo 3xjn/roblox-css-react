@@ -6,28 +6,31 @@ local Nulls = require(script.Parent.Nulls)
 local Records = require(script.Parent.Records)
 local Properties = require(script.Parent.Properties)
 local SourceType = require(script.Parent.SourceType)
+local sourceFunctions = require(script.Parent.SourceFunctionStates)
 type Entry = { name: string?, displayName: string?, length: number?, receiver: boolean?, properties: any, sourceStore: any? }
 local metadata: { [any]: Entry } = setmetatable({}, { __mode = "k" }) :: any
 local dispatchers: { [any]: (any, any) -> any } = setmetatable({}, { __mode = "kv" }) :: any
-function FunctionValues.isSource(value: any): boolean return dispatchers[value] ~= nil end
+function FunctionValues.isSource(value: any): boolean return sourceFunctions[value] ~= nil or dispatchers[value] ~= nil end
 local function properties(current: Entry): any
 	if not current.sourceStore then return current.properties end
 	local store = current.sourceStore
 	if store.state then return store.state.properties end
 	return assert(store.value, "Source callable property ownership was released")
 end
--- A closure owns the state. Only weak links may point back to it from
--- metadata, including the resolver used by the source 'in' operator.
-local weakValues = { __mode = "v" }
-function FunctionValues.deferredSource(value: any, dispatch: (any, any) -> any, state: any, receiver: boolean)
-	local current: Entry = { sourceStore = setmetatable({ state = state }, weakValues), properties = nil, receiver = receiver }
-	metadata[value] = current
-	dispatchers[value] = dispatch
-	Properties.register(value, function(key: any): boolean
-		return Records.hasOwn(properties(current), key)
-	end)
+function FunctionValues.deferredSource(value: any, state: any, receiver: boolean)
+	state.receiver = receiver
+	sourceFunctions[value] = state
 end
 local function entry(value: any): Entry
+	-- Most generated callbacks are only invoked. Build reflective metadata
+	-- on demand, owned by the closure rather than a strong registry edge.
+	local state = sourceFunctions[value]
+	if state then
+		if not state.entry then
+			state.entry = { sourceStore = { state = state }, receiver = state.receiver }
+		end
+		return state.entry
+	end
 	assert(type(value) == "function" or metadata[value] ~= nil, "Callable tables need explicit FunctionValues.callable registration")
 	local current = metadata[value]
 	if not current then
@@ -85,14 +88,15 @@ function FunctionValues.length(value: any): number
 	return current.length :: number
 end
 function FunctionValues.name(value: any): string
+	local state = sourceFunctions[value]
+	if state then return state.properties.name end
 	local current = metadata[value]
 	if current and current.sourceStore then return properties(current).name end
 	assert(type(value) == "function", "Callable table names require explicit metadata")
 	return if current and current.name then current.name else debug.info(value :: (...any) -> ...any, "n")
 end
 function FunctionValues.displayName(value: any): string?
-	entry(value)
-	local current = metadata[value]
+	local current = entry(value)
 	if current and current.sourceStore then return properties(current).displayName end
 	return if current then current.displayName else nil
 end
@@ -176,6 +180,8 @@ end
 -- Fixed calls already have native slots. Only callable adapters need an
 -- observable array carrying presence and explicit undefined entries.
 function FunctionValues.invokeSlots(callback: any, owner: any, ...: any): any
+	local state = sourceFunctions[callback]
+	if state then return state.dispatch(owner, Arrays.adopt({...}, select("#", ...))) end
 	local current = metadata[callback]
 	if owner ~= nil then
 		assert(current and current.receiver ~= nil, "Dynamic call requires registered source callable ABI")
@@ -186,7 +192,8 @@ function FunctionValues.invokeSlots(callback: any, owner: any, ...: any): any
 	return (callback(...))
 end
 function FunctionValues.invokePacket(callback: any, owner: any, mode: string, packet: any, count: number?, checked: boolean, positional: boolean?): any
-	local current = metadata[callback]
+	local state = sourceFunctions[callback]
+	local current = state or metadata[callback]
 	assert(type(callback) == "function" or current and dispatchers[callback], "Source call target is not callable")
 	if checked and owner ~= nil then
 		assert(current and current.receiver ~= nil, "Dynamic call requires registered source callable ABI")
@@ -194,7 +201,7 @@ function FunctionValues.invokePacket(callback: any, owner: any, mode: string, pa
 	local receiver = if current and current.receiver ~= nil then current.receiver else mode == "method"
 	local length = if count ~= nil then count elseif Arrays.owns(packet) then #packet else nil
 	assert(length ~= nil, "Source invocation needs an adopted argument array or explicit argument count")
-	local dispatch = dispatchers[callback]
+	local dispatch = if state then state.dispatch else dispatchers[callback]
 	if dispatch then
 		if positional then return dispatch(owner, Arrays.adopt(packet, length :: number)) end
 		assert(Arrays.owns(packet), "Source dispatch requires an adopted logical argument array")

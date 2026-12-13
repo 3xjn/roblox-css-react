@@ -2,6 +2,7 @@
 local Records = require(script.Parent.Records)
 local Arrays = require(script.Parent.Arrays)
 local Nulls = require(script.Parent.Nulls)
+local sourceFunctions = require(script.Parent.SourceFunctionStates)
 local Properties = {}
 local resolvers: { [any]: (any) -> boolean } = setmetatable({}, { __mode = "k" })
 local objectPrototype = {
@@ -34,7 +35,7 @@ function Properties.register(receiver: any, resolver: (any) -> boolean): () -> (
 	assert(
 		(type(receiver) == "table" or type(receiver) == "function" or type(receiver) == "userdata")
 			and not Nulls.isNull(receiver)
-			and not resolvers[receiver],
+			and not resolvers[receiver] and not sourceFunctions[receiver],
 		"Native property resolver already owned or invalid"
 	)
 	resolvers[receiver] = resolver
@@ -51,6 +52,8 @@ function Properties.has(key: any, receiver: any): boolean
 		"The right side of in must be an object"
 	)
 	local name = Records.propertyKey(key)
+	local source = sourceFunctions[receiver]
+	if source then return Records.hasOwn(source.properties, name) end
 	if resolvers[receiver] then
 		return resolvers[receiver](name)
 	end

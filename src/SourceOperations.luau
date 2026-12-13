@@ -82,7 +82,7 @@ local regexPrototype: any = {}
 local arrayValuesMethod: any = nil
 local stringValuesMethod: any = nil
 local nan = 0 / 0
-local sourceFunctions: { [any]: any } = setmetatable({}, { __mode = "kv" }) :: any
+local sourceFunctions = require(script.Parent.SourceFunctionStates)
 local function packet(...: any): any return Arrays.adopt({ ... }, select("#", ...)) end
 local function kind(value: any): string return SourceType.typeOf(value) end
 local function isObject(value: any): boolean
@@ -376,11 +376,10 @@ function Operations.functionValue(callback: any, name: string, length: number, f
 		return dispatch(nil, packet(...))
 	end
 	state.value = value
-	Functions.deferredSource(value, dispatch, state, form == "method" or form == "asyncMethod")
 	state.dispatch = dispatch
 	state.positional = positional
 	state.slots = slots
-	sourceFunctions[value] = state
+	Functions.deferredSource(value, state, form == "method" or form == "asyncMethod")
 	return value
 end
 function Operations.functionSlots(callback: any, name: string, length: number, form: string): any
@@ -618,6 +617,13 @@ function Operations.namedValue(value: any, key: any, prefix: string?): any
 		name = if description == nil then "" else "[" .. description .. "]"
 	end
 	name = (prefix or "") .. name
+	-- A fresh function's configurable name has the same descriptor flags
+	-- as an inferred name. Keep the descriptor store lazy until observed.
+	local source = sourceFunctions[value]
+	if source and not rawget(source, "properties") and not nativeObjects[value] then
+		source.name = name
+		return value
+	end
 	if storage(value) then Operations.defineDataProperty(value, "name", name, false, false, true)
 	elseif type(value) == "function" then Functions.named(value, name) end
 	return value
