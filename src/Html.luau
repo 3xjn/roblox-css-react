@@ -1,6 +1,7 @@
 --!optimize 2
 --!strict
 local StyleObjects = require(script.Parent.StyleObjects)
+local InlineSnapshots = require(script.Parent.InlineSnapshots)
 local SourceType = require(script.Parent.SourceType)
 local Nulls = require(script.Parent.Nulls)
 local Records = require(script.Parent.Records)
@@ -292,7 +293,7 @@ parseTokens = function(source: string): { any }
 	return result
 end
 
-function Html.normalizeStyle(value: any): StyleObjects.Style?
+local function normalizeStyle(value: any, cache: InlineSnapshots.Cache?): StyleObjects.Style?
 	if Nulls.isNullish(value) or value == false then
 		return nil
 	end
@@ -304,7 +305,7 @@ function Html.normalizeStyle(value: any): StyleObjects.Style?
 	end
 	local entries: { StyleObjects.Entry } = {}
 	local keys = if Records.owns(value) then Records.keys(value) else nil
-	local function addProp(rawName: any, setting: any)
+	local function parse(rawName: any, setting: any)
 		if type(rawName) ~= "string" then
 			return
 		end
@@ -349,6 +350,10 @@ function Html.normalizeStyle(value: any): StyleObjects.Style?
 			end
 		end
 	end
+	local function addProp(name: any, setting: any)
+		if cache and type(name) == "string" then cache(name, setting, entries, parse)
+		else parse(name, setting) end
+	end
 	if keys then
 		for _, k in keys do
 			addProp(k, Operations.get(value, k))
@@ -359,6 +364,10 @@ function Html.normalizeStyle(value: any): StyleObjects.Style?
 		end
 	end
 	return { kind = "style-object", entries = entries }
+end
+
+function Html.normalizeStyle(value: any): StyleObjects.Style?
+	return normalizeStyle(value, nil)
 end
 
 local scalarAttributes: { [string]: boolean } = {
@@ -421,7 +430,7 @@ local booleanAttributes: { [string]: boolean } = {
 	autoFocus = true,
 }
 
-function Html.toHostProps(props: Props?, tag: string?, environment: Props?): Props
+local function toHostProps(props: Props?, tag: string?, environment: Props?, cache: InlineSnapshots.Cache?): Props
 	local host: Props = {}
 	local attributes: { [string]: string } = {}
 	local eventHandlers: { [string]: any } = {}
@@ -487,7 +496,7 @@ function Html.toHostProps(props: Props?, tag: string?, environment: Props?): Pro
 			assert(type(value) == "string", "HTML htmlFor must be a string")
 			attributes["for"] = value
 		elseif name == "style" then
-			local normalized = Html.normalizeStyle(value)
+			local normalized = normalizeStyle(value, cache)
 			if normalized then
 				host.style = normalized
 			end
@@ -802,6 +811,10 @@ function Html.toHostProps(props: Props?, tag: string?, environment: Props?): Pro
 	return host
 end
 
+function Html.toHostProps(props: Props?, tag: string?, environment: Props?): Props
+	return toHostProps(props, tag, environment, nil)
+end
+
 function Html.isIntrinsic(tag: string): boolean
 	return tags[tag] ~= nil
 end
@@ -816,6 +829,7 @@ function Html.getDisplayDefaults(): { [string]: string }
 end
 
 function Html.create(react: React, components: { [string]: any }?, environment: Props?): Factory
+	local cache = if environment and environment.sourceElements then InlineSnapshots.create() else nil
 	local function normalize(value: any, parents: { [any]: boolean }?): any
 		if value == nil or Nulls.isNull(value) then
 			return false
@@ -905,7 +919,7 @@ function Html.create(react: React, components: { [string]: any }?, environment: 
 			-- React's config processing ignores inherited and symbol properties.
 			props = copied
 		end
-		local hostProps = Html.toHostProps(props, tag, environment)
+		local hostProps = toHostProps(props, tag, environment, cache)
 		if info then
 			if info.snapshot then info.snapshot.key, info.snapshot.ref = nil, nil end
 			SourceElements.attach(hostProps, info)

@@ -1,6 +1,7 @@
 --!strict
 
 local Css = require(script.Parent.Runtime)
+local InlineSnapshots = require(script.Parent.InlineSnapshots)
 local TextSegments = Css.TextSegments
 
 export type Key = string | number
@@ -70,7 +71,7 @@ local function prepare(elements: { Element }): ({ Entry }, { Key })
 					textAfter = textAfter,
 					attributes = table.clone(props.attributes or {}),
 					states = table.clone(props.states or {}),
-					inlineStyle = if props.inlineStyle then Css.InlineStyle.copy(props.inlineStyle) else nil,
+					inlineStyle = if props.inlineStyle then InlineSnapshots.copy(props.inlineStyle) else nil,
 				},
 			}
 			table.insert(entries, entry)

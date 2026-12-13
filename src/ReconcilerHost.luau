@@ -4,6 +4,7 @@ local Css = require(script.Parent.Runtime)
 local Tree = require(script.Parent.Tree)
 local Target = require(script.Parent.Target)
 local StyleObjects = require(script.Parent.StyleObjects)
+local InlineSnapshots = require(script.Parent.InlineSnapshots)
 local LabelAssociation = require(script.Parent.LabelAssociation)
 local SourceElements = require(script.Parent.SourceElements)
 
@@ -89,7 +90,8 @@ end
 
 local function snapshot(tag: string, props: Props): Css.NodeOptions
 	validate(props)
-	local inlineStyle = if props.style then StyleObjects.toInline(props.style) else props.inlineStyle
+	local inlineStyle = if props.style then InlineSnapshots.fromStyle(props.style)
+		elseif props.inlineStyle then InlineSnapshots.copy(props.inlineStyle) else nil
 	return {
 		tag = tag,
 		nativeControl = props.nativeControl or "auto",
@@ -98,7 +100,7 @@ local function snapshot(tag: string, props: Props): Css.NodeOptions
 		attributes = table.clone(props.attributes or {}),
 		states = table.clone(props.states or {}),
 		text = content(props),
-		inlineStyle = if inlineStyle then Css.InlineStyle.copy(inlineStyle) else nil,
+		inlineStyle = inlineStyle,
 	}
 end
 
