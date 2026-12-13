@@ -16,6 +16,7 @@ local SourceAsync = require(script.Parent.SourceAsync)
 local WebAnimations = require(script.Parent.WebAnimations)
 local Abort = require(script.Parent.Abort)
 local AttributeObservers = require(script.Parent.AttributeObservers)
+local SourceObservers = require(script.Parent.SourceObservers)
 local SourceErrors = require(script.Parent.SourceErrors)
 local SourceURL = require(script.Parent.SourceURL)
 local SourceArguments = require(script.Parent.SourceArguments)
@@ -406,6 +407,10 @@ function SourceRuntime.create(react: React, options: Options?)
 		end
 		return result
 	end, nil, 1)
+	-- Typed modules call .new directly. JavaScript uses the same observer
+	-- owner through construct(), with source records for the delivered boxes.
+	local resizeOwner = SourceObservers.create()
+	browser.ResizeObserver = SourceType.register(resizeOwner.ResizeObserver, "function")
 	local globals = {
 		Intl = intl,
 		Infinity = math.huge,
@@ -484,6 +489,47 @@ function SourceRuntime.create(react: React, options: Options?)
 		if type(value) == "function" then Operations.registerNative(value, "free", name) end
 	end
 	local namespaceReleases: { () -> () } = {}
+	table.insert(namespaceReleases, Operations.registerConstructor(resizeOwner.ResizeObserver, function(_,args)
+		local callback = Operations.get(args,0)
+		if SourceType.typeOf(callback) ~= "function" then
+			return Operations.intrinsicError("TypeError","ResizeObserver callback must be callable")
+		end
+		local result = Operations.object()
+		local native = resizeOwner.ResizeObserver.new(function(entries: any)
+			if closed then return end
+			for _,entry in entries do
+				Records.adopt(entry.contentRect,{"x","y","width","height","top","right","bottom","left"})
+				for _,field in {"contentBoxSize","borderBoxSize","devicePixelContentBoxSize"} do
+					for _,box in entry[field] do
+						if not Records.owns(box) then Records.adopt(box,{"inlineSize","blockSize"}) end
+					end
+				end
+				Records.adopt(entry,{"target","contentRect","contentBoxSize","borderBoxSize","devicePixelContentBoxSize"})
+			end
+			Operations.callSlots(callback,result,2,entries,result)
+		end)
+		for _,name in {"observe","unobserve","disconnect"} do
+			Operations.define(result,name,Operations.registerNative(function(self: any,target: any,options: any)
+				if self ~= result then return Operations.intrinsicError("TypeError","Illegal ResizeObserver receiver") end
+				if name ~= "disconnect" and not DomClasses.isElement(target) then
+					return Operations.intrinsicError("TypeError","ResizeObserver requires an Element")
+				end
+				if name == "disconnect" then native.disconnect()
+				elseif name == "unobserve" then native.unobserve(target)
+				else
+					local box = if Nulls.isNullish(options) then nil else Operations.get(options,"box")
+					if box ~= nil then
+						box = Operations.string(box)
+						if box ~= "content-box" and box ~= "border-box" and box ~= "device-pixel-content-box" then
+							return Operations.intrinsicError("TypeError","Invalid ResizeObserver box")
+						end
+					end
+					native.observe(target,{box=box})
+				end
+			end,"method",name,if name=="disconnect" then 0 else 1))
+		end
+		return result
+	end))
 	table.insert(namespaceReleases, Operations.registerBuiltinConstructors())
 	for _, entry in {
 		{ globals.Date, "Date" }, { globals.process, "process" }, { globals.process.env, "process.env" },
@@ -614,7 +660,7 @@ function SourceRuntime.create(react: React, options: Options?)
 			closed = true
 			local callbacks: { () -> () } = {
 				reactBridge.destroy, asyncRealm.destroy, promiseRealm.destroy, weakRefRealm.destroy, jobs.destroy,
-				abortRealm.destroy, urlRealm.destroy, errorRealm.destroy,
+				abortRealm.destroy, urlRealm.destroy, errorRealm.destroy, resizeOwner.destroy,
 				function() cleanupAll(namespaceReleases) end,
 				releaseReactOperations, releaseDomOperations, releaseJsxOperations, releaseJsxDevOperations,
 				releaseDomTargets, releaseNamespace,

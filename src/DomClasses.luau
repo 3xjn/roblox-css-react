@@ -51,6 +51,7 @@ local function member(value: any, kind: string, native: boolean): boolean
 	return actual == kind
 end
 function DomClasses.kind(value: any): Kind? return kindOf(value) end
+function DomClasses.isElement(value: any): boolean return member(value,"element",false) end
 function DomClasses.prototype(kind: Kind): any
 	return assert(prototypes[kind], "Unknown DOM interface kind")
 end

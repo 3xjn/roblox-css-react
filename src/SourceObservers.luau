@@ -14,7 +14,9 @@ local function native(value: any): GuiObject?
 	end
 	if type(value) == "table" then
 		local ok, mounted = pcall(DomElements.unwrap, value)
-		if ok then return mounted end
+		if ok then
+			return mounted
+		end
 		local inst = rawget(value :: { [string]: any }, "_instance")
 		if typeof(inst) == "Instance" then
 			local instance = inst :: Instance
@@ -31,6 +33,28 @@ function SourceObservers.create()
 	local function resize(callback: (any, any) -> ()): Record
 		local observer: Record = {}
 		local observed: { [any]: Record } = {}
+		local order: { any } = {}
+		local pending: thread? = nil
+		local release: () -> ()
+		-- Gather the current boxes before invoking user code. A callback
+		-- can change layout again, or unobserve a different element.
+		local function deliver()
+			pending = nil
+			local entries = {}
+			for _, target in order do
+				local state = observed[target]
+				if state and state.dirty then
+					state.dirty = false
+					local entry = state.check()
+					if entry then
+						table.insert(entries, entry)
+					end
+				end
+			end
+			if #entries > 0 then
+				callback(Arrays.adopt(entries, #entries), observer)
+			end
+		end
 		local function unobserve(a: any, b: any?)
 			local target = if a == observer then b else a
 			local state = observed[target]
@@ -38,11 +62,16 @@ function SourceObservers.create()
 				return
 			end
 			observed[target] = nil
+			table.remove(order, assert(table.find(order, target)))
 			for _, cleanup in state.cleanups do
 				cleanup()
 			end
-			if state.pending then
-				task.cancel(state.pending)
+			if #order == 0 then
+				releases[release] = nil
+				if pending then
+					task.cancel(pending)
+					pending = nil
+				end
 			end
 		end
 		local function disconnect()
@@ -50,11 +79,10 @@ function SourceObservers.create()
 				unobserve(target)
 			end
 		end
-		local function release()
+		release = function()
 			disconnect()
 			releases[release] = nil
 		end
-		releases[release] = true
 		local function observe(a: any, b: any?, c: any?)
 			assert(not destroyed, "Observer owner is destroyed")
 			local target = if a == observer then b else a
@@ -68,8 +96,10 @@ function SourceObservers.create()
 				box == nil or box == "content-box" or box == "border-box" or box == "device-pixel-content-box",
 				"Unsupported resize box"
 			)
-			local state: Record = { cleanups = {}, width = nil, height = nil, pending = nil }
+			local state: Record = { cleanups = {} }
 			observed[target] = state
+			table.insert(order, target)
+			releases[release] = true
 			local request: () -> ()
 			table.insert(state.cleanups, function()
 				if state.connection then
@@ -77,10 +107,9 @@ function SourceObservers.create()
 					state.connection = nil
 				end
 			end)
-			local function check()
-				state.pending = nil
+			state.check = function()
 				if observed[target] ~= state then
-					return
+					return nil
 				end
 				local inst = native(target)
 				if inst ~= state.instance then
@@ -95,16 +124,19 @@ function SourceObservers.create()
 						end)
 					end
 				end
+				local context: any = DomElements.layoutContext(target)
+					or (if type(target) == "table" then rawget(target, "_context") else nil)
+				local layout = if context and context.getLayoutBox then context.getLayoutBox() else nil
 				local bounds: Record
-				if type(target) == "table" and type(target.getBoundingClientRect) == "function" then
+				if layout then
+					bounds = layout
+				elseif type(target) == "table" and type(target.getBoundingClientRect) == "function" then
 					bounds = (target.getBoundingClientRect :: (any) -> any)(target)
 				elseif inst then
 					bounds = { x = 0, y = 0, width = inst.AbsoluteSize.X, height = inst.AbsoluteSize.Y }
 				else
-					return
+					return nil
 				end
-				local context = if type(target) == "table" then rawget(target, "_context") else nil
-				local layout = if context then (context :: any).getLayoutBox() else nil
 				local width, height =
 					if layout then layout.contentWidth else bounds.width,
 					if layout then layout.contentHeight else bounds.height
@@ -112,37 +144,41 @@ function SourceObservers.create()
 					if box == "border-box" then bounds.width else width,
 					if box == "border-box" then bounds.height else height
 				if state.width == selectedWidth and state.height == selectedHeight then
-					return
+					return nil
 				end
 				state.width, state.height = selectedWidth, selectedHeight
 				local content = { inlineSize = width, blockSize = height }
 				local border = { inlineSize = bounds.width, blockSize = bounds.height }
-				callback(
-					Arrays.adopt({
-						{
-							target = target,
-							contentRect = {
-								x = 0,
-								y = 0,
-								left = 0,
-								top = 0,
-								right = width,
-								bottom = height,
-								width = width,
-								height = height,
-							},
-							contentBoxSize = Arrays.adopt({ content }, 1),
-							borderBoxSize = Arrays.adopt({ border }, 1),
-							devicePixelContentBoxSize = Arrays.adopt({ content }, 1),
-						},
-					}, 1),
-					observer
-				)
+				local x, y = DomElements.contentOrigin(target, layout)
+				return {
+					target = target,
+					contentRect = {
+						x = x,
+						y = y,
+						left = x,
+						top = y,
+						right = x + width,
+						bottom = y + height,
+						width = width,
+						height = height,
+					},
+					contentBoxSize = Arrays.adopt({ content }, 1),
+					borderBoxSize = Arrays.adopt({ border }, 1),
+					devicePixelContentBoxSize = Arrays.adopt({ content }, 1),
+				}
 			end
 			request = function()
-				if not state.pending then
-					state.pending = task.defer(check)
+				if observed[target] ~= state then
+					return
 				end
+				state.dirty = true
+				if not pending then
+					pending = task.defer(deliver)
+				end
+			end
+			local context = DomElements.layoutContext(target)
+			if context and context.subscribeScene then
+				table.insert(state.cleanups, context.subscribeScene(request))
 			end
 			if type(target) == "table" and type(rawget(target, "_observers")) == "table" then
 				local hooks = rawget(target, "_observers") :: any

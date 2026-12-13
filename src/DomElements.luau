@@ -451,11 +451,20 @@ local function geometryState(self: any): State?
  if root and current.target ~= root and not current.target:IsDescendantOf(root) then return nil end
  return current
 end
+function DomElements.layoutContext(element: any): Target.Context?
+	local state = geometryState(element)
+	return if state then state.context else nil
+end
 local function border(current: State, side: string): number
  local context = assert(current.context)
  if not context.getResolvedProperty then return 0 end
  local value = context.getResolvedProperty("border-" .. side .. "-width")
  return if value then (tonumber(value:match("^%s*([%+%-]?[%d%.]+)")) or 0) else 0
+end
+function DomElements.contentOrigin(element: any, box: any): (number,number)
+	local current = geometryState(element)
+	if not current or not box then return 0,0 end
+	return (box.contentX or 0)-border(current,"left"),(box.contentY or 0)-border(current,"top")
 end
 -- A clipped element can have scrollable overflow even when its padding
 -- box is collapsed. Measure logical children, excluding native decoration.
