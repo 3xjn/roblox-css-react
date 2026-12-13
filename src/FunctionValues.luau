@@ -173,6 +173,18 @@ function FunctionValues.referenceValue(reference: any): any
 end
 
 -- Callers with evaluated operands don't need a reference or evaluation thunks.
+-- Fixed calls already have native slots. Only callable adapters need an
+-- observable array carrying presence and explicit undefined entries.
+function FunctionValues.invokeSlots(callback: any, owner: any, ...: any): any
+	local current = metadata[callback]
+	if owner ~= nil then
+		assert(current and current.receiver ~= nil, "Dynamic call requires registered source callable ABI")
+	end
+	local dispatch = dispatchers[callback]
+	if dispatch then return dispatch(owner, Arrays.adopt({...}, select("#", ...))) end
+	if current and current.receiver then return (callback(owner, ...)) end
+	return (callback(...))
+end
 function FunctionValues.invokePacket(callback: any, owner: any, mode: string, packet: any, count: number?, checked: boolean, positional: boolean?): any
 	local current = metadata[callback]
 	assert(type(callback) == "function" or current and dispatchers[callback], "Source call target is not callable")

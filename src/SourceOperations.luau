@@ -221,7 +221,8 @@ function Operations.construct(callback: any, args: any, newTarget: any?): any
 	if not source or source.form ~= "ordinary" then typeError("Source new target is not a qualified constructor") end
 	local parent = Operations.get(target, "prototype")
 	local receiver = Operations.object(if isObject(parent) then parent else objectPrototype)
-	local result = source.callback(receiver, args, target)
+	local result = if source.slots then source.callback(receiver, target, table.unpack(args, 1, Arrays.length(args)))
+		else source.callback(receiver, args, target)
 	return if isObject(result) then result else receiver
 end
 function Operations.call(callback: any, receiver: any, args: any): any
@@ -250,6 +251,25 @@ function Operations.callPositional(callback: any, receiver: any, args: any, coun
 		return source.dispatch(receiver, Arrays.adopt(args, count))
 	end
 	return Operations.call(callback, receiver, Arrays.adopt(args, count))
+end
+function Operations.callSlots(callback: any, receiver: any, count: number, ...: any): any
+	-- The last Luau expression can supply zero or multiple values. JavaScript
+	-- consumes exactly one per argument, including a trailing undefined.
+	if select("#", ...) ~= count then
+		local slots = {...}
+		for i = count + 1, select("#", ...) do slots[i] = nil end
+		return Operations.callPositional(callback, receiver, slots, count)
+	end
+	if type(callback) == "function" and not nativeCalls[callback] and not nativeObjects[callback] then
+		local source = sourceFunctions[callback]
+		if not source then return Functions.invokeSlots(callback, receiver, ...) end
+		if source.slots then
+			return (source.callback(if source.form == "arrow" then nil else receiver, nil, ...))
+		end
+		if source.positional then return source.dispatch(receiver, {...}) end
+		return source.dispatch(receiver, packet(...))
+	end
+	return Operations.call(callback, receiver, packet(...))
 end
 -- Most render callbacks are called without ever being inspected. Materialize
 -- the descriptor store once, shared by both source and host property access.
@@ -312,15 +332,22 @@ local function projectionDispatch(callback: any, inputs: string, kernel: any): a
 		return value
 	end
 end
-function Operations.functionValue(callback: any, name: string, length: number, form: string, inputs: string?, kernel: any?, positional: boolean?): any
+function Operations.functionValue(callback: any, name: string, length: number, form: string, inputs: string?, kernel: any?, positional: boolean?, slots: boolean?): any
 	assert(form == "ordinary" or form == "arrow" or form == "method" or form == "asyncOrdinary" or form == "asyncArrow" or form == "asyncMethod", "Unknown source callable kind")
 	assert(type(name) == "string" and length >= 0 and length % 1 == 0, "Invalid source function metadata")
 	local state: any = setmetatable({ callback = callback, form = form, name = name, length = length }, sourceState)
 	local function checkedDispatch(receiver: any, args: any): any
+		if slots then
+			return callback(if form == "arrow" then nil else receiver, nil, table.unpack(args, 1, Arrays.length(args)))
+		end
 		return (state.callback :: (any, any, any) -> any)(if state.form == "arrow" or state.form == "asyncArrow" then nil else receiver, args, nil)
 	end
 	local dispatch = if inputs then projectionDispatch(callback, inputs, kernel) else checkedDispatch
 	local function value(...: any): any
+		if slots then
+			if form == "method" then return callback((...), nil, select(2, ...)) end
+			return callback(nil, nil, ...)
+		end
 		if state.form == "method" or state.form == "asyncMethod" then return dispatch((...), packet(select(2, ...))) end
 		return dispatch(nil, packet(...))
 	end
@@ -328,8 +355,12 @@ function Operations.functionValue(callback: any, name: string, length: number, f
 	Functions.deferredSource(value, dispatch, state, form == "method" or form == "asyncMethod")
 	state.dispatch = dispatch
 	state.positional = positional
+	state.slots = slots
 	sourceFunctions[value] = state
 	return value
+end
+function Operations.functionSlots(callback: any, name: string, length: number, form: string): any
+	return Operations.functionValue(callback, name, length, form, nil, nil, nil, true)
 end
 function Operations.asyncFunctionValue(_callback: any, _name: string, _length: number, _form: string): never
 	error("Async functions require a SourceRuntime-owned operations provider", 2)
@@ -860,10 +891,11 @@ function Operations.unary(operator: string, value: any): any
 	error(`Unsupported JavaScript unary operator {operator}`, 2)
 end
 local function strictEqual(left: any, right: any): boolean
-	if kind(left) ~= kind(right) then return false end
-	if type(left) == "number" and (left ~= left or right ~= right) then return false end
+	-- Source null, symbols and objects have distinct identities. Raw equality
+	-- also handles signed zero and NaN without invoking a host __eq method.
 	return rawequal(left, right)
 end
+Operations.strictEqual = strictEqual
 local function looseEqual(left: any, right: any): boolean
 	local a, b = kind(left), kind(right)
 	if a == b then return strictEqual(left, right) end
