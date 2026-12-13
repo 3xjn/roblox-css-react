@@ -44,6 +44,7 @@ local SourceRuntime = {}
 local sourceRefs: { [any]: boolean } = setmetatable({}, { __mode = "k" })
 local refKeys = Arrays.adopt({ "current" }, 1)
 local refSchema: Operations.NativeObject = {
+	liveField = "current",
 	hasOwn = function(_owner: any, key: any): boolean return key == "current" end,
 	get = function(owner: any, key: any, _receiver: any): any
 		assert(key == "current", "Native source refs expose only current")

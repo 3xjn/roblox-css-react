@@ -37,6 +37,8 @@ function Operations.caught(value: any): any
 	return if type(value) == "table" and getmetatable(value) == thrownToken then rawget(value, "value") else value
 end
 export type NativeObject = {
+	-- Provider guarantees this own key always reads through native indexing.
+	liveField: string?,
 	tag: string?,
 	hasOwn: (any, any) -> boolean,
 	get: (any, any, any) -> any,
@@ -70,6 +72,7 @@ local collectionPrototypes: { [string]: any } = {
 	weakmap = Records.adopt({}, {}), weakset = Records.adopt({}, {}),
 }
 local objectPrototype: any = {}
+local objectFields: { [any]: any } = {}
 local functionPrototype: any = {}
 local functionHasInstance: any = nil
 local arrayPrototype: any = Arrays.adopt({}, 0)
@@ -463,6 +466,16 @@ function Operations.get(receiver: any, key: any): any
 	end
 	local name = if type(key) == "string" then key else keyOf(key)
 	local capability = nativeObjects[receiver]
+	-- Recheck identity on each load. Never retain a value across writes,
+	-- descriptor changes, prototype replacements or schema release.
+	if capability then
+		if rawget(capability, "liveField") == name then return receiver[name] end
+	elseif name == "length" and Arrays.owns(receiver) then
+		return Arrays.length(receiver)
+	elseif type(name) == "string" and objectFields[name] == nil then
+		local plain, field = Records.readPlain(receiver, name)
+		if plain then return field end
+	end
 	if capability and rawget(capability, "get") == frozenField then
 		local field = rawget(receiver, name)
 		if field ~= nil then return field end
@@ -1642,7 +1655,7 @@ function Operations.registerNamespace(value: any, name: string): () -> ()
 		end
 	end
 end
-local objectFields: { [any]: any }, functionFields: { [any]: any }, arrayFields: { [any]: any } = {}, {}, {}
+local functionFields: { [any]: any }, arrayFields: { [any]: any } = {}, {}
 -- A compiled pattern shares names and exclusions only. Re-check the receiver
 -- on every invocation because descriptors and prototypes can change in place.
 function Operations.readPattern(names: {string}, rest: boolean): (any) -> ...any
@@ -1657,7 +1670,7 @@ function Operations.readPattern(names: {string}, rest: boolean): (any) -> ...any
 		Operations.requireObject(value)
 		local result = table.create(count)
 		if ordinary and Records.isPlain(value) and not nativeObjects[value] then
-			for index, key in keys do result[index] = rawget(value, key) end
+			Records.readPlainPattern(value, keys, result)
 			if rest then
 				local tail = Operations.object()
 				Records.copyData(tail, value, excluded)

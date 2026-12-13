@@ -162,6 +162,21 @@ recordMetatable = {
 function Records.isPlain(value: any): boolean
 	return getmetatable(value) == recordMetatable and metadata[value] ~= nil
 end
+-- The shared metatable proves default prototype and data-only storage.
+-- Native writes outside the ledger do not create source properties.
+function Records.readPlain(value: any, key: string): (boolean, any)
+	if getmetatable(value) ~= recordMetatable then return false, nil end
+	local state = metadata[value]
+	if not state then return false, nil end
+	return true, if state.present[key] then rawget(value, key) else nil
+end
+-- Caller has checked the ordinary shape and excluded inherited names.
+function Records.readPlainPattern(value: any, keys: {string}, result: {any})
+	local present = ledger(value).present
+	for index, key in keys do
+		if present[key] then result[index] = rawget(value, key) end
+	end
+end
 -- Project ordinary string data into React's native config without exposing
 -- metadata or creating a JavaScript array of names for an internal read.
 function Records.writeConfig(record: any, target: any, except: string)

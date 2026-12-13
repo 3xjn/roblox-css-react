@@ -50,6 +50,23 @@ do
 	local close = ops.registerNamespace(table.freeze(untracked), "untracked")
 	assert(ops.get(untracked, "visible") == 1 and ops.get(untracked, "hidden") == nil)
 	close()
+	assert(ops.get(untracked, "hidden") == nil)
+	local visible, hidden = ops.readPattern({"visible", "hidden"}, false)(untracked)
+	assert(visible == 1 and hidden == nil)
+	local live = records.adopt({slot = 2}, {"slot"})
+	local releaseLive = ops.registerObject(live, {
+		liveField = "slot",
+		hasOwn = function(_, key) return key == "slot" end,
+		get = function(owner, key) return owner[key] end,
+		ownKeys = function() return {"slot"} end,
+		enumerable = function() return true end,
+	})
+	assert(ops.get(live, "slot") == 2)
+	live.slot = false
+	assert(ops.get(live, "slot") == false)
+	releaseLive()
+	records.setPrototype(live, records.adopt({extra = 3}, {"extra"}))
+	assert(ops.get(live, "extra") == 3)
 	local host = {}
 	local releaseHost = ops.registerObject(host, setmetatable({
 		hasOwn=function() return false end,
