@@ -190,6 +190,11 @@ do
 		return props
 	end)
 	local input = records.adopt({ref=1, label="keep"}, {"ref","label","missing"})
+	assert(ops.binary("in","missing",input) and ops.binary("in","toString",input))
+	assert(not ops.binary("in","extra",input))
+	local inherited=ops.object(input)
+	assert(ops.binary("in","missing",inherited))
+	assert(not ops.binary("in","toString",ops.object(require(runtime.Nulls).value)))
 	local symbol = require(runtime.SourceSymbols).Symbol("omit")
 	ops.define(input,symbol,true)
 	local props = render(input,42)
@@ -198,12 +203,28 @@ do
 	local reads = 0
 	ops.defineAccessor(input,"live",ops.functionSlots(function() reads+=1 return 7 end,"",0,"method"),nil,true,true)
 	assert(render(input,42).live==7 and reads==1)
+	local legacy=ops.functionValue(function(owner,args)
+		assert(owner==nil and arrays.length(args)==2 and arrays.has(args,1))
+		assert(args[1]==input and args[2]==nil)
+		return "rendered"
+	end,"Inspect",1,"ordinary")
+	local wrapper=bridge.nativeElement(legacy,{}).type
+	assert(wrapper(input,"legacy")=="rendered")
+	local slot=ops.functionSlots(function(owner,target,...)
+		assert(owner==nil and target==nil and select("#",...)==2)
+		local props,ref=...
+		assert(props==input and ref==nil)
+		return "slot","ignored"
+	end,"Slot",1,"ordinary")
+	local direct=bridge.nativeElement(slot,{}).type
+	assert(direct(input,"legacy")=="slot")
 	local a = bridgeModule.info(bridge.react.createElement(tag, nil)).projection
 	local b = bridgeModule.info(bridge.react.createElement(tag, nil)).projection
 	assert(a~=b and a.type==tag and b.type==tag and a.props~=b.props)
 	ops.remove(a,"ref")
 	assert(records.hasOwn(b,"ref") and table.concat(records.ownKeys(b),",")=="$$typeof,type,key,ref,props")
 	bridge.destroy()
+	assert(wrapper(input)==nil and direct(input)==nil)
 end
 do
 	local calls, cleanups = 0, 0

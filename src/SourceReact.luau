@@ -164,8 +164,31 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
  -- vector per fiber and a separate draft per invocation. Nested renders,
  -- suspended coroutines and failed renders must never share a cursor.
  local renders: {[thread]: any}=setmetatable({},{__mode='k'}) :: any
- local function renderGateway(callback: any,transform: any): any
-  local wrapped=gateway(callback,transform,renderNode)
+ local function renderGateway(callback: any,forward: boolean): any
+  assert(not closed,'Source React runtime is destroyed')
+  local box: any={callback=callback}
+  boxes[box]=true
+  local function wrapped(native: any,ref: any): any
+   if box.callback==nil then return nil end
+   local props=nativeProps(native)
+   if forward then
+    if Operations.binary('in','ref',props) then
+     local without=Operations.object()
+     if not Operations.copyPlain(without,props,skipRef,true) then
+      for _,name in Operations.keys(props) do if name~='ref' then Operations.define(without,name,Operations.get(props,name)) end end
+     end
+     props=without
+    end
+    ref=if ref==nil then Nulls.value else refSources[ref] or ref
+   else
+    -- React 19 passes explicit undefined instead of legacy context.
+    ref=nil
+   end
+   -- Only packet-aware functions need an arguments object. A render
+   -- consumes one return value even if a native callback returns more.
+   local result=Functions.invokeSlots(box.callback,nil,props,ref)
+   return renderNode(result)
+  end
   return function(...: any): any
    local thread=coroutine.running()
    local outer=renders[thread]
@@ -232,12 +255,7 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
   if type(tag)~='function' or not Functions.isSource(tag) then return tag end
   local wrapper=wrappers[tag]
   if wrapper then return wrapper end
-  wrapper=renderGateway(tag,function(args: any): any
-   Arrays.set(args,0,nativeProps(args[1]))
-   -- React19 no longer forwards the native peer's legacy context argument.
-   Arrays.set(args,1,nil);Arrays.setLength(args,2)
-   return args
-  end)
+  wrapper=renderGateway(tag,false)
   wrappers[tag]=wrapper
   return wrapper
  end
@@ -433,19 +451,7 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
  source.createElement,source.cloneElement=createElement,cloneElement
  source.forwardRef=function(render: any): any
   assert(not closed,'Source React runtime is destroyed')
-  local wrapped=renderGateway(render,function(args: any): any
-   local props=nativeProps(args[1])
-   if Operations.binary('in','ref',props) then
-    local without=Operations.object()
-    if not Operations.copyPlain(without,props,skipRef,true) then
-     for _,name in Operations.keys(props) do if name~='ref' then Operations.define(without,name,Operations.get(props,name)) end end
-    end
-    props=without
-   end
-   Arrays.set(args,0,props)
-   Arrays.set(args,1,if args[2]==nil then Nulls.value else refSources[args[2]] or args[2])
-   return args
-  end)
+  local wrapped=renderGateway(render,true)
   local result=react.forwardRef(wrapped)
   local fields=Records.adopt({['$$typeof']=Symbols.Symbol['for']('react.forward_ref'),render=render},{'$$typeof','render'})
   return qualify(result,fields,'forwardRef',development,render)
@@ -467,29 +473,41 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
   -- Seal the provider topology at first use. Late imports stay subscribed
   -- to the original context so children never remount to install a reader.
   local groups: {any}={}
-  local slots=0
   local function fullRead(): any
    return source.useContext(context)
   end
   contextState.subscribe=function(fields: {string}): any
-   if closed or contextState.started or type(react.createElement)~='function' then return nil end
-   for _,group in groups do
-    if #fields~=#group.keys then continue end
-    local same=true
-    for i,key in fields do if group.keys[i]~=key then same=false;break end end
-    if same then return group end
+   if closed or contextState.started or type(react.createElement)~='function' or #fields>32 then return nil end
+   -- Keep a deterministic prefix of the smallest field groups. A later
+   -- narrow reader can displace a broad one before mounting. A rejected
+   -- group cannot move up the ranking as more readers register.
+   local index,slots=1,#fields
+   for _,entry in groups do
+    local other=entry.keys
+    if #fields<#other then break end
+    if #fields==#other then
+     local before: boolean?=nil
+     for i,key in fields do
+      if key~=other[i] then before=key<other[i];break end
+     end
+     if before==nil then return entry end
+     if before then break end
+    end
+    slots+=#other
+    index+=1
    end
-   -- Every group adds a provider and every field is sampled on publication,
-   -- even for linked readers outside the mounted tree. Bound both costs.
-   -- Revert the whole plan before mounting so import order cannot decide
-   -- which consumers benefit from narrower subscriptions.
-   slots+=#fields
-   if slots>32 or #groups>=8 then
-    for _,group in groups do group.read=fullRead end
-    table.clear(groups)
-    contextState.provider=nil
-    contextState.started=true
-    return nil
+   if slots>32 or index>8 then return nil end
+   for i=index,#groups do
+    slots+=#groups[i].keys
+    if slots>32 or i>=8 then
+     for j=#groups,i,-1 do
+      local removed=groups[j]
+      removed.read=fullRead
+      removed.context,removed.snapshot=nil,nil
+      groups[j]=nil
+     end
+     break
+    end
    end
    local keys=table.clone(fields)
    local function snapshot(value: any): any
@@ -516,7 +534,7 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
      assert(not closed,'Source React runtime is destroyed')
      return react.useContext(selected).value
     end}
-   table.insert(groups,group)
+   table.insert(groups,index,group)
    if not contextState.provider then
     contextState.provider=function(props: any): any
      local children=props.children

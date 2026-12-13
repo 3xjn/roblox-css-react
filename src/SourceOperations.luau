@@ -1279,6 +1279,11 @@ function Operations.binary(operator: string, left: any, right: any): any
 	if operator == "==" then return looseEqual(left, right) end
 	if operator == "!=" then return not looseEqual(left, right) end
 	if operator == "in" then
+		-- Plain records have the fixed Object.prototype and no accessors.
+		-- Consult the presence ledger so own undefined still counts.
+		if type(left) == "string" and not nativeObjects[right] and Records.isPlain(right) then
+			return objectFields[left] ~= nil or Records.hasOwn(right, left)
+		end
 		assert(isObject(right), "TypeError: the right operand of in must be an object")
 		local name, current, seen = keyOf(left), right, {}
 		while not Nulls.isNullish(current) do

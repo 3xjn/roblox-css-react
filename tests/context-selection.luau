@@ -84,27 +84,47 @@ local ok, reason = pcall(function()
 	assert(selected(reader)==42)
 	release()
 	assert(selected(ops.functionSlots(function() return 11 end,"",0,"arrow"))==11)
-	-- Crossing the snapshot budget before the first provider must redirect
-	-- even the first linked reader to the original native context.
-	local wide=source.createContext(nil)
-	local readWide=ops.functionSlots(function(_,_,token)
-		return ops.contextValue(source,source.useContext,wide,token)
-	end,"readWide",0,"ordinary")
-	ops.linkContext(readWide,wide)
-	local early=ops.contextSelection(readWide,{"a"})
-	local keys={}
-	for i=1,32 do keys[i]="key"..i end
-	ops.contextSelection(readWide,keys)
-	local count=0
-	local consumer=React.createElement(function()
-		assert(early(readWide).a==2)
-		count+=1
-		return nil
-	end)
-	for i=1,2 do
-		root:render(bridge.nativeElement(wide,{value=make({a=2,b=i}),children=consumer}))
+	-- Narrow readers must retain their subscription in either link order.
+	-- Stress the field and provider caps separately, including tied sizes.
+	local function mixed(broadFirst, many)
+		local wide=source.createContext(nil)
+		local readWide=ops.functionSlots(function(_,_,token)
+			return ops.contextValue(source,source.useContext,wide,token)
+		end,"readWide",0,"ordinary")
+		ops.linkContext(readWide,wide)
+		local keys={"b"}
+		if not many then
+			for i=2,32 do keys[i]="key"..i end
+		end
+		local narrow,broad
+		if broadFirst then broad=ops.contextSelection(readWide,keys) end
+		if many then
+			for i=1,7 do ops.contextSelection(readWide,{"a"..i}) end
+		end
+		narrow=ops.contextSelection(readWide,{"a"})
+		if not broadFirst then broad=ops.contextSelection(readWide,keys) end
+		local aCount,bCount=0,0
+		local elements={
+			Narrow=React.createElement(function()
+				aCount+=1
+				assert(narrow(readWide).a==aCount)
+				return nil
+			end),
+			Broad=React.createElement(function()
+				bCount+=1
+				assert(broad(readWide).b==math.min(bCount,2))
+				return nil
+			end),
+		}
+		for _,record in {make({a=1,b=1}),make({a=1,b=2}),make({a=2,b=2})} do
+			root:render(bridge.nativeElement(wide,{value=record,children=elements}))
+		end
+		assert(aCount==2 and bCount==3,"inconsistent mixed subscription plan")
 	end
-	assert(count==2,"wide context lost full invalidation")
+	for _,first in {true,false} do
+		mixed(first,true)
+		mixed(first,false)
+	end
 end)
 root:unmount()
 folder:Destroy()
