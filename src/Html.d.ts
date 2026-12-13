@@ -69,7 +69,7 @@ export interface DomElementProxy {
   querySelector<T extends DomElementProxy=DomElementProxy>(this: void, selector:string):T|null;
   querySelectorAll(this: void, selector:string):readonly DomElementProxy[];
   getRootNode(this: void):unknown;
-  addEventListener(this: voidtype: string, listener: (event: unknown) => void, options?: unknown): () => void;
+  addEventListener(this: void, type: string, listener: (event: unknown) => void, options?: unknown): () => void;
   removeEventListener(this: void, type: string, listener: (event: unknown) => void, options?: unknown): void;
   readonly [name: string]: unknown;
 }
