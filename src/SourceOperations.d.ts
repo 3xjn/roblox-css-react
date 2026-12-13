@@ -73,6 +73,7 @@ export interface Provider {
  readonly arrayHole:(target:unknown)=>void;
  readonly arraySpread:(target:unknown,value:unknown)=>void;
  readonly object:(prototype?:unknown)=>unknown;
+ readonly literalShape:(keys:readonly string[])=>(this:void,record:object)=>unknown;
  readonly setPrototype:(value:unknown,prototype:unknown)=>unknown;
  readonly spreadObject:(target:unknown,value:unknown)=>void;
  readonly requireObject:(value:unknown)=>void;
@@ -140,6 +141,7 @@ export declare const arrayPush:Provider['arrayPush'];
 export declare const arrayHole:Provider['arrayHole'];
 export declare const arraySpread:Provider['arraySpread'];
 export declare const object:Provider['object'];
+export declare const literalShape:Provider['literalShape'];
 export declare const setPrototype:Provider['setPrototype'];
 export declare const spreadObject:Provider['spreadObject'];
 export declare const requireObject:Provider['requireObject'];

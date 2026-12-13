@@ -659,6 +659,7 @@ function Operations.remove(receiver: any, key: any): boolean
 	return true
 end
 Operations["delete"] = Operations.remove
+Operations.literalShape = Records.literalShape
 function Operations.object(parent: any?): any
 	local value = Records.adopt({}, {})
 	if parent ~= nil then Operations.setPrototype(value, parent) end

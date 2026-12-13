@@ -4,7 +4,7 @@
 -- Ordinary own data properties; the record remains the application's table.
 -- Only presence/order live in weak metadata. Reads do not allocate wrappers.
 type Entry = { key: any, index: number, captured: boolean?, value: any, rawKey: any, getter: (() -> any)? }
-type Ledger = { order: { Entry }, present: { [any]: Entry } }
+type Ledger = { order: { Entry }, present: { [any]: Entry }, shared: boolean? }
 local Records = {}
 local Arrays = require(script.Parent.Arrays)
 local Nulls = require(script.Parent.Nulls)
@@ -80,9 +80,21 @@ local function construction(token: any): Ledger
 	assert(constructions[token], "Record construction is absent or already finished")
 	return token
 end
+-- Literal shapes share keys, never values. A structural write must also
+-- detach entries because deletion renumbers all following positions.
+local function detach(state: Ledger)
+	if not state.shared then return end
+	local order, present = table.create(#state.order), {}
+	for i, entry in state.order do
+		local own = table.clone(entry)
+		order[i], present[entry.key] = own, own
+	end
+	state.order, state.present, state.shared = order, present, nil
+end
 local function append(state: Ledger, key: any): Entry
 	local entry = state.present[key]
 	if not entry then
+		detach(state)
 		local created: Entry = { key = key, index = #state.order + 1, value = nil, rawKey = nil }
 		entry = created
 		state.present[key] = entry
@@ -358,6 +370,19 @@ function Records.finish(token: Ledger, record: any): any
 	end
 	return record
 end
+function Records.literalShape(keys: {string}): (any) -> any
+	local shape: Ledger = {order = {}, present = {}}
+	for _, key in keys do
+		assert(type(key) == "string" and not shape.present[key], "Invalid literal key")
+		append(shape, key)
+	end
+	return function(record: any): any
+		assert(type(record) == "table" and getmetatable(record) == nil, "Expected fresh literal")
+		for key in record do assert(shape.present[key], "Unexpected literal property") end
+		metadata[record] = {order = shape.order, present = shape.present, shared = true}
+		return setmetatable(record, recordMetatable)
+	end
+end
 function Records.adopt(record: any, keys: { any }): any
 	assert(type(record) == "table" and getmetatable(record) == nil, "Only plain native records can be adopted")
 	if next(keys) == nil and next(record) == nil then
@@ -434,6 +459,7 @@ function Records.remove(record: any, key: any): boolean
 		local special = (getmetatable(record) :: any)[descriptorsToken]
 		if special then special[normalized] = nil end
 		rawset(record, normalized, nil)
+		detach(state)
 		state.present[normalized] = nil
 		table.remove(state.order, entry.index)
 		for position = entry.index, #state.order do
