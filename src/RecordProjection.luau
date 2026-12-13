@@ -28,19 +28,20 @@ end
 
 return function(ops: any, body: any, pure: any, ordinary: any): any
 	local saved: any = nil
-	return function(receiver: any, target: any, a: any, b: any): any
+	local function matches(last: any,a: any,b: any): boolean
+		if not Objects.is(b,last.b) or not Records.sameData(a,last.left,sameField)
+			or (last.right and not Records.sameData(b,last.right,Objects.is)) then return false end
+		for fn in last.calls do if not ordinary(fn) then return false end end
+		return true
+	end
+	local function run(receiver: any, target: any, a: any, b: any, witness: any?): any
 		if not ops.isPlain(a) or rawequal(a,b) or not (ops.isPlain(b) or scalar(b)) then
 			return body(ops, receiver, target, a, b)
 		end
 		local last = saved
-		if last and Objects.is(b,last.b)
-			and Records.sameData(a,last.left,sameField)
-			and (not last.right or Records.sameData(b,last.right,Objects.is)) then
-			local valid = true
-			for fn in last.calls do
-				if not ordinary(fn) then valid = false; break end
-			end
-			if valid then return copy(last.result) end
+		if last and matches(last,a,b) then
+			if witness then witness.saved=last end
+			return copy(last.result)
 		end
 		local eligible, output, calls = true, nil :: any, {}
 		local function input(owner: any): boolean
@@ -116,7 +117,23 @@ return function(ops: any, body: any, pure: any, ordinary: any): any
 		if eligible and output and rawequal(output,result) and ops.isPlain(result) then
 			saved = {b=b,left=copy(a),right=if scalar(b) then nil else copy(b),
 				calls=calls,result=copy(result)}
+			if witness then witness.saved=saved end
 		end
 		return result
 	end
+	-- A render proof must retain its own invocation's reads even if another
+	-- instance overwrites this builder's one-entry cache.
+	local function observed(a: any,b: any): (any, any)
+		local witness: any={}
+		local result=run(nil,nil,a,b,witness)
+		local last=witness.saved
+		if not last then return result,nil end
+		return result,function(candidate: any): boolean
+			return ops.isPlain(candidate) and not rawequal(candidate,b)
+				and (not last.right or ops.isPlain(b)) and matches(last,candidate,b)
+		end
+	end
+	return function(receiver: any,target: any,a: any,b: any): any
+		return run(receiver,target,a,b,nil)
+	end,observed
 end

@@ -125,6 +125,68 @@ local ok, reason = pcall(function()
 		mixed(first,true)
 		mixed(first,false)
 	end
+	-- A nested record passes through two functions before reaching a
+	-- traced builder. Fresh opaque arrays do not affect the result.
+	local nested=source.createContext(nil)
+	local read=ops.functionSlots(function(_,_,token)
+		return ops.contextValue(source,source.useContext,nested,token)
+	end,"read",0,"ordinary")
+	ops.linkContext(read,nested)
+	local take=ops.contextSelection(read,{"data"})
+	local mapping=ops.object()
+	local constant=ops.nullReturn(ops.functionSlots(function()
+		return require(demo.CssReact.Nulls).value
+	end,"",0,"arrow"),"always")
+	ops.define(mapping,"ignore",constant)
+	local build=ops.functionSlots(ops.recordBuilder(ops,function(o,_,_,record,map)
+		local out=o.object()
+		o.callSlots(o.get(map,"ignore"),map,1,o.get(record,"items"))
+		o.set(out,"title",o.get(record,"title"))
+		return out
+	end),"build",2,"ordinary")
+	local effects,passes,last=0,0,nil
+	local observe=ops.functionSlots(function(_,_,value)
+		effects+=1
+		return value
+	end,"custom",1,"ordinary")
+	local leaf=ops.forwarding(ops.functionSlots(function(_,flow,data)
+		return ops.flowCall(flow,build,2,data,mapping)
+	end,"leaf",1,"ordinary"),{{""}})
+	local render=ops.forwarding(ops.functionSlots(function(_,flow,options)
+		if options.custom then ops.flowCall(flow,observe,1,options.data) end
+		return ops.flowCall(flow,leaf,1,options.data)
+	end,"render",1,"ordinary"),{{"data"}})
+	local function View(props)
+		passes+=1
+		local ticket={}
+		local data=take(read,ticket).data
+		local options=ops.object()
+		ops.define(options,"data",data)
+		ops.define(options,"custom",props.custom)
+		last=ops.flowStart(ticket,"data",1,render,1,options).title
+		return nil
+	end
+	local child=React.createElement(View,{custom=false})
+	local wrap=ops.literalShape({"data"})
+	local record=ops.literalShape({"title","items"})
+	local function update(title)
+		local data=record({title=title,items=ops.array({passes},1)})
+		root:render(bridge.nativeElement(nested,{value=wrap({data=data}),children=child}))
+	end
+	update("one")
+	update("one")
+	update("one")
+	assert(passes==1 and last=="one","opaque input caused a render: "..passes)
+	update("two")
+	assert(passes==2 and last=="two","changed scalar was missed")
+	local releaseMapping=ops.registerCall(constant,function() effects+=1 end)
+	update("two")
+	assert(passes==3 and effects==1,"changed mapping did not invalidate")
+	releaseMapping()
+	child=React.createElement(View,{custom=true})
+	update("three")
+	update("three")
+	assert(passes==5 and effects==3,"custom callback was skipped")
 end)
 root:unmount()
 folder:Destroy()

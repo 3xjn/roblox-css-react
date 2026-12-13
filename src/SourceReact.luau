@@ -530,6 +530,13 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
     if not previous.plain or not nextValue.plain then
      return if Objects.is(previous.value,nextValue.value) then 0 else 1
     end
+    -- One proven record consumer can subscribe to its computed result.
+    -- Any other reader, incomplete render or observable call disables this.
+    if #keys==1 and previous.check and previous.pending==0 and not previous.blocked then
+     if not previous.check(nextValue[1]) then return 1 end
+     nextValue.check, nextValue.pending=previous.check,0
+     return 0
+    end
     for i=1,#keys do
      if not Objects.is(previous[i],nextValue[i]) then return 1 end
     end
@@ -537,9 +544,10 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
    end
    local selected=react.createContext(snapshot(default),changes)
    local group={keys=keys,context=selected,snapshot=snapshot,hook=source.useContext,
-    read=function(): any
+    read=function(): (any,any)
      assert(not closed,'Source React runtime is destroyed')
-     return react.useContext(selected).value
+     local packet=react.useContext(selected)
+     return packet.value,packet
     end}
    table.insert(groups,index,group)
    if not contextState.provider then

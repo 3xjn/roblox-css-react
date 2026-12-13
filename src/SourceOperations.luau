@@ -1003,7 +1003,7 @@ function Operations.linkContext(reader: any, context: any)
 	local source = sourceFunctions[reader]
 	if source and source.slots and contexts[context] then source.readContext = context end
 end
-function Operations.contextSelection(reader: any, fields: {string}): (any) -> any
+function Operations.contextSelection(reader: any, fields: {string}): (any, any?) -> any
 	local source = sourceFunctions[reader]
 	local context = source and source.readContext
 	local factory = context and contexts[context]
@@ -1018,9 +1018,13 @@ function Operations.contextSelection(reader: any, fields: {string}): (any) -> an
 	end
 	local token = {}
 	selections[token] = {context = context, projection = projection}
-	return function(fn: any): any
+	return function(fn: any, ticket: any?): any
 		if fn ~= reader or nativeCalls[fn] or nativeObjects[fn] then
 			return (Operations.callSlots(fn, nil, 0))
+		end
+		if ticket and #fields==1 then
+			selections[ticket]={context=context,projection=projection,track=true}
+			return (source.callback(nil,nil,ticket))
 		end
 		return (source.callback(nil, nil, token))
 	end
@@ -1029,9 +1033,83 @@ function Operations.contextValue(receiver: any, fn: any, context: any, token: an
 	local selection = selections[token]
 	if selection and selection.context == context and selection.projection.hook == fn
 		and not nativeCalls[fn] and not nativeObjects[fn] then
-		return selection.projection.read()
+		local value,packet=selection.projection.read()
+		if packet and selection.track and packet.plain and Operations.isPlain(packet[1]) then
+			token.packet=packet
+			packet.pending=(packet.pending or 0)+1
+		elseif packet then
+			packet.blocked=true
+		end
+		return value
 	end
 	return (Operations.callSlots(fn, receiver, 1, context))
+end
+-- Only a certified source function can forward an opaque record. The
+-- compiler excludes new.target reads and captures. Use that private slot
+-- to carry the witness, never a substitute for any JS value or argument.
+local observedBuilders: {[any]: any} = setmetatable({}, {__mode="k"}) :: any
+local activeFlows: {[any]: boolean} = setmetatable({}, {__mode="k"}) :: any
+function Operations.forwarding(fn: any, slots: any): any
+	local route={}
+	for index,fields in slots do
+		local names={}
+		for _,name in fields do names[name]=true end
+		route[index]=names
+	end
+	sourceFunctions[fn].forwarding=route
+	return fn
+end
+function Operations.flowCall(flow: any,fn: any,count: number,...: any): any
+	if not flow or not activeFlows[flow] or flow.failed then return (Operations.callSlots(fn,nil,count,...)) end
+	local source=sourceFunctions[fn]
+	local eligible=source and source.slots and not nativeCalls[fn] and not nativeObjects[fn]
+	local route=eligible and source.forwarding
+	local observed=eligible and observedBuilders[source.callback]
+	local matched=false
+	if select("#",...)~=count then flow.failed=true end
+	for i=1,count do
+		local arg=select(i,...)
+		local container=rawequal(arg,flow.container)
+		if not container and not rawequal(arg,flow.input) then continue end
+		matched=true
+		if observed and i==1 and not container and count==2 then continue end
+		local fields=route and route[i]
+		if not fields or not fields[if container then flow.key else ""] then flow.failed=true;break end
+	end
+	if not matched or flow.failed then return (Operations.callSlots(fn,nil,count,...)) end
+	flow.calls[fn]=true
+	if observed then
+		local value,check=observed(...)
+		if not check or flow.check then flow.failed=true else flow.check=check end
+		return value
+	end
+	return (source.callback(nil,flow,...))
+end
+function Operations.flowStart(ticket: any,key: string,index: number,fn: any,count: number,...: any): any
+	local packet=ticket.packet
+	if not packet or packet.blocked then return (Operations.callSlots(fn,nil,count,...)) end
+	local container=select(index,...)
+	if not Operations.isPlain(container) or not rawequal(rawget(container,key),packet[1]) then
+		packet.blocked=true
+		return (Operations.callSlots(fn,nil,count,...))
+	end
+	local flow: any={input=packet[1],container=container,key=key,calls={}}
+	activeFlows[flow]=true
+	local result=Operations.flowCall(flow,fn,count,...)
+	activeFlows[flow]=nil
+	packet.pending-=1
+	if flow.failed or not flow.check or packet.check then
+		packet.blocked=true
+	else
+		local check,calls=flow.check,flow.calls
+		packet.check=function(candidate: any): boolean
+			for callable in calls do
+				if nativeCalls[callable] or nativeObjects[callable] then return false end
+			end
+			return check(candidate)
+		end
+	end
+	return result
 end
 local closureHooks: {[any]: any} = setmetatable({}, {__mode = "kv"}) :: any
 function Operations.dependencyHook(invoke: any, acceptsClosure: boolean?): any
@@ -2582,7 +2660,9 @@ local function pure(fn: any, owner: any, input: boolean, count: number, first: a
 	return guard == "always" or (guard == "null" and rawequal(first,Nulls.value))
 end
 function Operations.recordBuilder(provider: any, body: any): any
-	return recordBuilder(provider,body,pure,ordinary)
+	local callback,observed=recordBuilder(provider,body,pure,ordinary)
+	observedBuilders[callback]=observed
+	return callback
 end
 Records.configure(Operations.get, Operations.set, Operations.call, Operations.intrinsicError)
 return Operations
