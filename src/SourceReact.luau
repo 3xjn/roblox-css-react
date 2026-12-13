@@ -1,3 +1,4 @@
+--!optimize 2
 --!strict
 -- Source-value projection over actual ReactLua objects. Native tags and symbols
 -- remain untouched: only the explicit source schema and host call gateways differ.
@@ -49,7 +50,7 @@ end
 local function invoke(callback: any,args: any): any
  -- This host boundary is explicitly a free callback ABI. Registered source
  -- method functions use their source dispatch rather than raw receiver-first entry.
- return Functions.invokeReference(Functions.reference(nil,function() return callback end,'free',false),function() return args end,false)
+ return Functions.invokePacket(callback,nil,'free',args,nil,false)
 end
 local function renderNode(value: any,parents: any?): any
  if Nulls.isNull(value) then return nil end

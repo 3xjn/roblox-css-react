@@ -1,3 +1,4 @@
+--!optimize 2
 --!strict
 local FunctionValues = {}
 local Arrays = require(script.Parent.Arrays)
@@ -157,6 +158,26 @@ function FunctionValues.referenceValue(reference: any): any
 	return if reference == nil then nil else reference.value
 end
 
+-- Callers with evaluated operands don't need a reference or evaluation thunks.
+function FunctionValues.invokePacket(callback: any, owner: any, mode: string, packet: any, count: number?, checked: boolean): any
+	local current = metadata[callback]
+	assert(type(callback) == "function" or current and dispatchers[callback], "Source call target is not callable")
+	if checked and owner ~= nil then
+		assert(current and current.receiver ~= nil, "Dynamic call requires registered source callable ABI")
+	end
+	local receiver = if current and current.receiver ~= nil then current.receiver else mode == "method"
+	local length = if count ~= nil then count elseif Arrays.owns(packet) then #packet else nil
+	assert(length ~= nil, "Source invocation needs an adopted argument array or explicit argument count")
+	local dispatch = dispatchers[callback]
+	if dispatch then
+		assert(Arrays.owns(packet), "Source dispatch requires an adopted logical argument array")
+		return dispatch(owner, packet)
+	end
+	if receiver then
+		return (callback :: any)(owner, table.unpack(packet, 1, length :: number))
+	end
+	return (callback :: any)(table.unpack(packet, 1, length :: number))
+end
 local function invokeReference(
 	reference: any,
 	arguments: () -> any,
@@ -164,33 +185,12 @@ local function invokeReference(
 	count: number?,
 	checked: boolean
 ): any
-	if reference == nil then
-		return nil
-	end
+	if reference == nil then return nil end
 	local callback = reference.value
-	if optionalCallee and Nulls.isNullish(callback) then
-		return nil
-	end
-	-- Ordinary calls evaluate arguments even when the resulting target is not
-	-- callable. Only an optional short circuit skips argument evaluation.
+	if optionalCallee and Nulls.isNullish(callback) then return nil end
+	-- Only an optional short circuit skips argument evaluation.
 	local packet = arguments()
-	local current = metadata[callback]
-	assert(type(callback) == "function" or current and dispatchers[callback], "Source call target is not callable")
-	if checked and reference.owner ~= nil then
-		assert(current and current.receiver ~= nil, "Dynamic call requires registered source callable ABI")
-	end
-	local receiver = if current and current.receiver ~= nil then current.receiver else reference.mode == "method"
-	local length = if count ~= nil then count elseif Arrays.owns(packet) then #packet else nil
-	assert(length ~= nil, "Source invocation needs an adopted argument array or explicit argument count")
-	local dispatch = dispatchers[callback]
-	if dispatch then
-		assert(Arrays.owns(packet), "Source dispatch requires an adopted logical argument array")
-		return dispatch(reference.owner, packet)
-	end
-	if receiver then
-		return (callback :: any)(reference.owner, table.unpack(packet, 1, length :: number))
-	end
-	return (callback :: any)(table.unpack(packet, 1, length :: number))
+	return FunctionValues.invokePacket(callback, reference.owner, reference.mode, packet, count, checked)
 end
 function FunctionValues.invokeReference(
 	reference: any,

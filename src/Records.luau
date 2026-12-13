@@ -150,6 +150,11 @@ recordMetatable = {
 		append(state, normalized)
 	end,
 }
+-- Only the shared metatable has no private descriptors, receiver overrides,
+-- explicit prototype or extensibility flags.
+function Records.isPlain(value: any): boolean
+	return getmetatable(value) == recordMetatable and metadata[value] ~= nil
+end
 function Records.descriptor(record: any, key: any): any
 	local name = normalize(key)
 	if not ledger(record).present[name] then return nil end
@@ -359,8 +364,10 @@ function Records.keys(record: any): { string }
 	if Arrays.owns(record) then
 		return Arrays.keys(record)
 	end
+	local keys = ordered(ledger(record))
+	if Records.isPlain(record) then return Arrays.adopt(keys, #keys) end
 	local result = {}
-	for _, key in ordered(ledger(record)) do
+	for _, key in keys do
 		if Records.descriptor(record, key).enumerable then table.insert(result, key) end
 	end
 	return Arrays.adopt(result, #result)

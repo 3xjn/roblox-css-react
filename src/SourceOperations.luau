@@ -236,11 +236,7 @@ function Operations.call(callback: any, receiver: any, args: any): any
 	local source = sourceFunctions[callback]
 	if source then return source.dispatch(receiver, args) end
 	assert(type(callback) == "function", "TypeError: source call target is not callable")
-	return Functions.invokeChecked(
-		Functions.reference(receiver, function() return callback end, "dynamic", false),
-		function() return args end,
-		false
-	)
+	return Functions.invokePacket(callback, receiver, "dynamic", args, nil, true)
 end
 function Operations.functionValue(callback: any, name: string, length: number, form: string): any
 	assert(form == "ordinary" or form == "arrow" or form == "method" or form == "asyncOrdinary" or form == "asyncArrow" or form == "asyncMethod", "Unknown source callable kind")
@@ -320,6 +316,10 @@ end
 Operations.key = keyOf
 function Operations.get(receiver: any, key: any): any
 	assert(not Nulls.isNullish(receiver), "TypeError: cannot read a property of null or undefined")
+	if type(key) == "number" and key >= 0 and key < 4294967295 and key % 1 == 0
+		and Arrays.owns(receiver) and not nativeObjects[receiver] and Arrays.has(receiver, key) then
+		return rawget(receiver, key + 1)
+	end
 	local name = keyOf(key)
 	if type(receiver) == "string" and name ~= "length" then
 		local methods = nativeObjects[stringPrototype]
@@ -402,6 +402,10 @@ end
 function Operations.set(receiver: any, key: any, value: any): any
 	if Nulls.isNullish(receiver) then typeError("Cannot assign a property on null or undefined") end
 	local name = keyOf(key)
+	if name ~= "__proto__" and not nativeObjects[receiver] and Records.isPlain(receiver)
+		and not table.isfrozen(receiver) then
+		return Records.define(receiver, name, value)
+	end
 	if not isObject(receiver) then typeError("Cannot assign a property on a primitive value") end
 	if receiver == functionPrototype and name == Symbols.Symbol.hasInstance then return typeError("Cannot assign Function.prototype[Symbol.hasInstance]") end
 	qualify(receiver)
@@ -664,6 +668,7 @@ local function ownKeys(value: any): any
 	error("Native object enumeration requires an explicit source schema", 3)
 end
 local function enumerable(value: any, key: any): boolean
+	if not nativeObjects[value] and Records.isPlain(value) then return Records.hasOwn(value, key) end
 	qualify(value)
 	local capability = nativeObjects[value]
 	if capability then return capability.enumerable(value, key) end
@@ -674,6 +679,9 @@ local function enumerable(value: any, key: any): boolean
 	return false
 end
 function Operations.keys(value: any): any
+	-- Object.prototype contributes no enumerable properties. All other
+	-- prototypes need the general walk for inherited keys and shadowing.
+	if not nativeObjects[value] and Records.isPlain(value) then return Records.keys(value) end
 	local result, seen, visited = Arrays.adopt({}, 0), {}, {}
 	local owner = value
 	while not Nulls.isNullish(owner) do
