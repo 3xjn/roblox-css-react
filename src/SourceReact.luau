@@ -151,9 +151,8 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
   boxes[box]=true
   local wrapped=function(...: any): any
    if box.callback==nil then return nil end
-   local args=packet(...)
-   if box.transform then args=(box.transform :: any)(args) end
-   local result=invoke(box.callback,args)
+   local result=if box.transform then invoke(box.callback,(box.transform :: any)(packet(...)))
+    else Operations.invokeHook(box.callback,...)
    return if box.after then (box.after :: any)(result) else result
   end
   originals[wrapped]=callback
@@ -169,16 +168,7 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
   local candidate: any=nil
   if not Nulls.isNullish(value) then
    assert(Arrays.owns(value),'Source hook dependencies need a logical source array')
-   local equal=previous~=nil
-   if previous then
-    local at=0
-    while at<Arrays.length(value) and at<Arrays.length(previous.source) do
-     local nextValue=Operations.get(value,at)
-     local previousValue=Operations.get(previous.source,at)
-     if not Objects.is(nextValue,previousValue) then equal=false;break end
-     at+=1
-    end
-   end
+   local equal=previous~=nil and Operations.equalHookInputs(value,previous.source)
    if equal then
     candidate=if retainPrevious then previous else {source=value,native=previous.native}
    else candidate={source=value,native={table.freeze({})}} end

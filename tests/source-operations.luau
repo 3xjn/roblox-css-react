@@ -6,6 +6,51 @@ local records = require(runtime.Records)
 local arrays = require(runtime.Arrays)
 local props = ops.object()
 do
+	local function deps(...) return arrays.adopt({...},select("#",...)) end
+	local equal = ops.equalHookInputs
+	local token = {}
+	assert(equal(deps(nil,false,token,0/0),deps(nil,false,token,0/0)))
+	assert(not equal(deps(token),deps({})))
+	assert(not equal(deps(0),deps(-0.0)))
+	assert(equal(deps(1),deps(1,2)) and equal(deps(1,2),deps(1)))
+	assert(equal(arrays.literal({1,nil,3},3,{1}),deps(1,nil,3)))
+	local current,previous = deps(1,2),deps(1,9)
+	local reads = 0
+	local release = ops.registerObject(current,{
+		hasOwn=function(_,key) return key == "0" end,
+		get=function()
+			reads += 1
+			arrays.setLength(current,1)
+			return 1
+		end,
+	})
+	assert(equal(current,previous) and reads == 1)
+	release()
+	assert(not equal(deps(2),current))
+	local fn = ops.functionSlots(function(receiver,_,...)
+		assert(receiver == nil and select("#",...) == 3)
+		return select(2,...)
+	end,"callback",3,"method")
+	assert(ops.invokeHook(fn,nil,false,nil) == false)
+	local fallback = ops.functionValue(function(_,args) return arrays.length(args) end,"rest",0,"arrow")
+	assert(ops.invokeHook(fallback,nil,2,nil) == 3)
+	local ref, commit = {},nil
+	local bridge = require(runtime.SourceReact).create({
+		useRef=function() return ref end,
+		useLayoutEffect=function(callback) commit=callback end,
+		useMemo=function(_,inputs) return inputs end,
+	},nil,nil)
+	local function render(v) return bridge.react.useMemo(fn,deps(v)) end
+	local original = render(1)
+	commit()
+	assert(render(2) ~= original)
+	assert(render(1) == original, "discarded render replaced committed dependencies")
+	local changed = render(2)
+	commit()
+	assert(render(2) == changed)
+	bridge.destroy()
+end
+do
 	local read = ops.readPattern({"a","missing","a"},true)
 	local obj = ops.object()
 	ops.define(obj,"a",false)

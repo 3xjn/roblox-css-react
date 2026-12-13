@@ -252,6 +252,13 @@ function Operations.callPositional(callback: any, receiver: any, args: any, coun
 	end
 	return Operations.call(callback, receiver, Arrays.adopt(args, count))
 end
+-- React invokes free callbacks with an exact argument count. Registered
+-- method functions still receive undefined as their JavaScript receiver.
+function Operations.invokeHook(callback: any, ...: any): any
+	local source = sourceFunctions[callback]
+	if source and source.slots then return (source.callback(nil, nil, ...)) end
+	return Functions.invokeSlots(callback, nil, ...)
+end
 function Operations.callSlots(callback: any, receiver: any, count: number, ...: any): any
 	-- The last Luau expression can supply zero or multiple values. JavaScript
 	-- consumes exactly one per argument, including a trailing undefined.
@@ -807,6 +814,29 @@ function Operations.keys(value: any): any
 		owner = prototype(owner)
 	end
 	return result
+end
+-- The source React protocol compares the shared prefix with Object.is.
+-- Direct slots have no observable reads. Once an accessor can run, keep
+-- checking lengths and reading through the provider for the rest of the list.
+function Operations.equalHookInputs(current: any, previous: any): boolean
+	local at = 0
+	if not nativeObjects[current] and not nativeObjects[previous] then
+		local count = math.min(Arrays.length(current), Arrays.length(previous))
+		for i = 1, count do
+			local a, b = rawget(current, i), rawget(previous, i)
+			if (a == nil and not Arrays.has(current, i-1)) or (b == nil and not Arrays.has(previous, i-1)) then break end
+			if not Objects.is(a, b) then return false end
+			at = i
+		end
+		if at == count then return true end
+	end
+	while at < Arrays.length(current) and at < Arrays.length(previous) do
+		local a = Operations.get(current, at)
+		local b = Operations.get(previous, at)
+		if not Objects.is(a, b) then return false end
+		at += 1
+	end
+	return true
 end
 function Operations.array(values: any, length: number, holes: any?): any return Arrays.literal(values, length, holes) end
 function Operations.arrayPush(value: any, item: any) Arrays.push(value, item) end
