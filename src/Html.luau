@@ -491,10 +491,11 @@ function Html.toHostProps(props: Props?, tag: string?, environment: Props?): Pro
 			if normalized then
 				host.style = normalized
 			end
-		elseif name == "role" or name:match("^data%-%S+$") or name:match("^aria%-%S+$") then
-			if value ~= false then
-				attributes[name] = attribute(name, value)
-			end
+		elseif name:match("^data%-%S+$") or name:match("^aria%-%S+$") then
+			-- Both boolean values are strings for data and ARIA selectors.
+			attributes[name] = attribute(name, value)
+		elseif name == "role" then
+			if value ~= false then attributes[name] = attribute(name, value) end
 		elseif name:match("^on[A-Z]") then
 			eventHandlers[name] = value
 		else

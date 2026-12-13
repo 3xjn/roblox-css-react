@@ -6,6 +6,17 @@ local records = require(runtime.Records)
 local arrays = require(runtime.Arrays)
 local props = ops.object()
 do
+	local html = require(runtime.Html)
+	local host = html.toHostProps({
+		["aria-checked"] = false, ["data-state"] = false, ["aria-expanded"] = true,
+		["data-hidden"] = require(runtime.Nulls).value, disabled = false, checked = true,
+	}, "input")
+	local attrs = host.attributes
+	assert(attrs["aria-checked"] == "false" and attrs["data-state"] == "false")
+	assert(attrs["aria-expanded"] == "true" and attrs["data-hidden"] == nil)
+	assert(attrs.disabled == nil and attrs.checked == "")
+end
+do
 	local make = ops.literalShape({"x", "a", "y"})
 	local first, second = make({x=1,y=3}), make({x=4,y=6})
 	assert(records.hasOwn(first, "a") and records.hasOwn(second, "a"))
