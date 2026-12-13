@@ -165,6 +165,10 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
  -- vector per fiber and a separate draft per invocation. Nested renders,
  -- suspended coroutines and failed renders must never share a cursor.
  local renders: {[thread]: any}=setmetatable({},{__mode='k'}) :: any
+ -- React can retry a completed render before committing its effects.
+ -- Intern only the dependency tokens, never the hook results. The native
+ -- peer owns selection and keeps the pending draft live via its effect.
+ local pending: {[any]: any}=setmetatable({},{__mode='kv'}) :: any
  local function renderGateway(callback: any,forward: boolean): any
   assert(not closed,'Source React runtime is destroyed')
   local box: any={callback=callback}
@@ -193,10 +197,12 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
   return function(...: any): any
    local thread=coroutine.running()
    local outer=renders[thread]
-   renders[thread]={index=0}
+   local render: any={index=0}
+   renders[thread]=render
    local ok,result=pcall(wrapped,...)
    renders[thread]=outer
    if not ok then error(result,0) end
+   if render.reference and not closed then pending[render.reference]=render.draft end
    return result
   end
  end
@@ -211,9 +217,12 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
    if render.index==0 then
     local committed=react.useRef(nil)
     local draft={}
+    render.reference=committed
+    render.retry=pending[committed]
     render.previous=committed.current
     render.draft=draft
     react.useLayoutEffect(function()
+     if pending[committed]==draft then pending[committed]=nil end
      if not closed then committed.current=draft end
     end)
    end
@@ -234,7 +243,15 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
     -- must still commit the latest effect dependencies for the next render.
     candidate=if retainPrevious or (count~=nil and count==previous.count)
      then previous else {source=value,count=count,native=previous.native}
-   else candidate={source=value,count=count,native={table.freeze({})}} end
+   else
+    -- Effects compare against committed inputs. Memo and callback hooks
+    -- also compare against the previous render-phase attempt. Only dense
+    -- compiler literals permit a second comparison without observable reads.
+    local retry=retainPrevious and count and render and render.retry and render.retry[render.index]
+    if retry and retry.count==count and Operations.equalHookInputs(value,retry.source,count,count) then
+     candidate=retry
+    else candidate={source=value,count=count,native={table.freeze({})}} end
+   end
   end
   if render then
    render.draft[render.index]=candidate
@@ -693,6 +710,7 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
    for box in boxes do box.callback,box.transform,box.after,box.reference=nil,nil,nil,nil end
    table.clear(wrappers);table.clear(dispatches);table.clear(originals);table.clear(refs);table.clear(refSources)
    table.clear(effectGateways)
+   table.clear(pending)
   end,
  }
 end
