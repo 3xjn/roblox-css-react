@@ -213,7 +213,13 @@ function Records.copyData(target: any, source: any, skip: any?, stringsOnly: boo
 	for _, entry in input.order do
 		local key = entry.key
 		if (not stringsOnly or type(key) == "string") and (not skip or not skip[key]) then
-			append(state, key)
+			-- Finished entries are immutable. A filtered copy or merge needs
+			-- its own ordering, but can reuse the source's key entries.
+			if not state.present[key] then
+				detach(state)
+				state.present[key] = entry
+				table.insert(state.order, entry)
+			end
 			rawset(target, key, rawget(source, key))
 		end
 	end
