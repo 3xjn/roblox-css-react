@@ -389,14 +389,18 @@ function Operations.get(receiver: any, key: any): any
 		and Arrays.owns(receiver) and not nativeObjects[receiver] and Arrays.has(receiver, key) then
 		return rawget(receiver, key + 1)
 	end
-	local name = keyOf(key)
+	local name = if type(key) == "string" then key else keyOf(key)
+	local capability = nativeObjects[receiver]
+	-- Registered namespace, ref and DOM reads already have an own-property
+	-- protocol. Only build the cycle guard for a prototype walk.
+	if capability and capability.hasOwn(receiver, name) then return readOwn(receiver, name, receiver) end
 	if type(receiver) == "string" and name ~= "length" then
 		local methods = nativeObjects[stringPrototype]
 		if methods and methods.hasOwn(stringPrototype, name) then
 			return methods.get(stringPrototype, name, receiver)
 		end
 	end
-	if Records.owns(receiver) and not nativeObjects[receiver] then
+	if not capability and Records.owns(receiver) then
 		local found, value = Records.lookup(receiver, name, receiver)
 		if found then return value end
 		-- Ordinary records end at Object.prototype. Missing optional props
@@ -409,6 +413,10 @@ function Operations.get(receiver: any, key: any): any
 		end
 	end
 	local owner, seen = receiver, {}
+	if capability then
+		seen[receiver] = true
+		owner = prototype(receiver)
+	end
 	while not Nulls.isNullish(owner) do
 		if isObject(owner) then
 			assert(not seen[owner], "Cyclic source prototype lookup")
