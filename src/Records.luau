@@ -283,6 +283,21 @@ function Records.defineDescriptor(record: any, key: any, desc: any): any
 	append(state, name)
 	return record
 end
+-- Use the existing order ledger for overwrites and detach it on insertion.
+-- Presence is independent of the raw value (undefined).
+function Records.assignPlain(record: any, target: string, value: any, source: string?): (boolean, any)
+	if getmetatable(record) ~= recordMetatable or table.isfrozen(record) then return false, nil end
+	local state = metadata[record]
+	if not state then return false, nil end
+	if source then
+		if not state.present[source] then return false, nil end
+		value = rawget(record, source)
+	end
+	if not state.present[target] then append(state, target) end
+	rawset(record, target, value)
+	return true, value
+end
+
 function Records.define(record: any, key: any, value: any): any
 	-- Plain object literals have no private descriptors, native views or
 	-- extensibility overrides. Keep their insertion order even for undefined.

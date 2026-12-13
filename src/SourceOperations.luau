@@ -591,6 +591,8 @@ local function applyDescriptor(owner: any, name: any, desc: any): any
 	return owner
 end
 function Operations.set(receiver: any, key: any, value: any): any
+	if type(key) == "string" and key ~= "__proto__" and not nativeObjects[receiver]
+		and Records.assignPlain(receiver, key, value, nil) then return value end
 	if Nulls.isNullish(receiver) then typeError("Cannot assign a property on null or undefined") end
 	local name = keyOf(key)
 	if name ~= "__proto__" and not nativeObjects[receiver] and Records.isPlain(receiver)
@@ -669,6 +671,17 @@ function Operations.define(receiver: any, key: any, value: any): any
 	return value
 end
 Operations.defineField = Operations.define
+-- Keep the enclosing effect's schedule. Revalidate both fields each time:
+-- a descriptor, prototype, freeze or native schema may have changed.
+function Operations.forwardField(receiver: any, target: string, source: string): any
+	if target ~= "__proto__" and not nativeObjects[receiver] then
+		local transferred, value = Records.assignPlain(receiver, target, nil, source)
+		if transferred then return value end
+	end
+	local value = Operations.get(receiver, source)
+	return Operations.set(receiver, target, value)
+end
+
 function Operations.namedValue(value: any, key: any, prefix: string?): any
 	if kind(value) ~= "function" then return value end
 	local name = keyOf(key)
