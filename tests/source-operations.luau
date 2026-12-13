@@ -251,6 +251,38 @@ do
 	assert(second()==nil and calls==3 and not pcall(ops.callWithClosure,hooks.useMemo,hooks,body,{},0,2))
 end
 do
+	-- Model selection by native dependency identity, including a retry that
+	-- selects a previously discarded render. Only selected bodies may escape.
+	local ref, previous, selected, retry = {}, nil, nil, nil
+	local bridge = require(runtime.SourceReact).create({
+		useRef=function() return ref end,
+		useLayoutEffect=function(commit) commit() end,
+		useCallback=function(candidate,deps)
+			if previous~=deps then previous,selected=deps,candidate else retry=candidate end
+			return selected
+		end,
+	},nil,nil)
+	local function render(key,value)
+		return ops.callWithClosure(bridge.react.useCallback,nil,function(_,_,n)
+			return value+n
+		end,{key,nil},2,1)
+	end
+	local first=render(1,10)
+	assert(render(1,20)==first and first(3)==13)
+	local discarded=retry
+	selected=discarded
+	local replay=render(1,30)
+	assert(replay~=first and replay(3)==23 and discarded(4)==24)
+	local changed=render(2,40)
+	assert(changed~=replay and changed(3)==43 and ops.get(changed,"length")==1)
+	local constant=ops.callWithClosure(bridge.react.useCallback,nil,function()
+		return require(runtime.Nulls).value
+	end,{3},1,0,"always")
+	assert(require(runtime.SourceFunctionStates)[constant].nullReturn=="always")
+	bridge.destroy()
+	assert(discarded(4)==nil and selected()==nil)
+end
+do
 	local wrapped, calls, cleaned = nil, 0, {}
 	local bridge = require(runtime.SourceReact).create({
 		useRef=function() return {} end,

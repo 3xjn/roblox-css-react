@@ -993,13 +993,14 @@ function Operations.callWithArray(fn: any, receiver: any, first: any, values: an
 	return Operations.callSlots(fn, receiver, 2, first, Arrays.literal(values, count))
 end
 
--- A fresh inline arrow has no source identity until it escapes. Only memo
--- and effect gateways consume its body directly. Recheck the target after
+-- A fresh inline arrow has no source identity until it escapes. Memo and
+-- effect gateways consume its body directly. Callback hooks may defer
+-- creating the callable until native selection. Recheck the target after
 -- argument evaluation, including adapters installed by a dependency read.
 function Operations.callWithClosure(fn: any, receiver: any, body: any, values: any, count: number, length: number, guard: string?): any
 	local hook = closureHooks[fn]
 	if hook and not nativeCalls[fn] and not nativeObjects[fn] then
-		return (hook(body, values, count, true))
+		return (hook(body, values, count, true, length, guard))
 	end
 	local callback = Operations.functionSlots(body, "", length, "arrow")
 	if guard then sourceFunctions[callback].nullReturn = guard end

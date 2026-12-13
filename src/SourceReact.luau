@@ -531,13 +531,29 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
   local state=info(context,objectToken)
   return react.useContext(if state then state.native else context)
  end
- source.useCallback=Operations.dependencyHook(function(callback: any,deps: any,count: number?): any
-  local wrapped=gateway(callback)
-  originals[wrapped]=callback
+ -- Native React owns callback selection, including retries. A discarded
+ -- inline arrow never needs a source function identity or descriptor state.
+ local function selectedCallback(box: any): any
+  if box.length~=nil then
+   local fn=Operations.functionSlots(box.callback,'',box.length,'arrow')
+   if box.guard then Operations.nullReturn(fn,box.guard) end
+   box.callback,box.length=fn,nil
+  end
+  return box.callback
+ end
+ source.useCallback=Operations.dependencyHook(function(callback: any,deps: any,count: number?,direct: boolean?,length: number?,guard: string?): any
+  assert(not closed,'Source React runtime is destroyed')
+  local box: any={callback=callback,length=if direct then length else nil,guard=guard}
+  boxes[box]=true
+  local function wrapped(...: any): any
+   if box.callback==nil then return nil end
+   return (Operations.invokeHook(selectedCallback(box),...))
+  end
+  originals[wrapped]=box
   local selected=react.useCallback(wrapped,dependencies(deps,true,count))
-  -- Own gateways carry their source identity without a strong registry edge.
-  return originals[selected] or selected
- end)
+  local original=originals[selected]
+  return if original then selectedCallback(original) else selected
+ end,true)
  source.useImperativeHandle=function(ref: any,create: any,deps: any)
   return react.useImperativeHandle(refValue(ref),gateway(create),dependencies(deps))
  end
