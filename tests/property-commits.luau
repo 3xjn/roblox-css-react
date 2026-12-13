@@ -102,6 +102,82 @@ local ok,why=pcall(function()
 	config.clearContainer(root)
 	commit(true)
 	assert(not next(mounted) and not get(b))
+
+	-- A passive element can be observed through a sibling or ancestor ref.
+	-- Its DOM identity must survive both property and structural commits.
+	local dom = require(runtime.CssReact.DomElements)
+	local created, released = 0, 0
+	local function createTarget(view,context,tag)
+		created += 1
+		local boundary = dom.create(view,context,{tag=tag})
+		return {release=function()
+			released += 1
+			boundary.release()
+		end}
+	end
+	local realm = {sourceElements=true,createTarget=createTarget}
+	local function passive(class)
+		return html.toHostProps({className=class},"div",realm)
+	end
+	local first, second = add("div",nil,passive("a")), add("div",nil,passive("b"))
+	commit(true)
+	local left, right = get(first).gui,get(second).gui
+	local original, other = dom.fromNative(left),dom.fromNative(right)
+	assert(original and other and original~=other and created==2)
+	assert(config.prepareUpdate(first,"div",{},passive("a"))==nil)
+	update(first,passive("changed"))
+	commit(false)
+	config.insertBefore(root,second,first)
+	commit(true)
+	assert(dom.fromNative(left)==original and dom.fromNative(right)==other and released==0)
+	assert(passive("a").bindTarget~=html.toHostProps({},"span",realm).bindTarget)
+	realm.createTarget=function(...) return createTarget(...) end
+	update(first,passive("changed"))
+	commit(false)
+	assert(dom.fromNative(left)~=original and dom.fromNative(right)==other and created==3 and released==1)
+	config.clearContainer(root)
+	commit(true)
+	assert(released==3 and not next(mounted))
+
+	local ops = require(runtime.CssReact.SourceOperations)
+	local target = require(runtime.CssReact.Target)
+	local events, constructed, activate = {}, 0, nil
+	local environment = {
+		sourceElements=true,
+		pointerEvent=ops.functionSlots(function(_,_,kind,init)
+			assert(kind=="click" and init.clientX==12 and init.clientY==34)
+			constructed += 1
+		end,"PointerEvent",2,"ordinary"),
+		bindSourceButton=function(_,options)
+			activate=options.onActivated
+			return {setDisabled=function() end,destroy=function() activate=nil end}
+		end,
+	}
+	local function buttonProps(callback)
+		return html.toHostProps({onClick=callback},"button",environment)
+	end
+	local button = Instance.new("TextButton")
+	local bind = buttonProps(nil).bindTarget
+	local dispose = bind(button)
+	local input = {Position=Vector3.new(12,34,0)}
+	activate(input)
+	assert(constructed==0)
+	local handler = ops.functionSlots(function(_,_,event)
+		assert(event.type=="click" and not event.defaultPrevented)
+		event.preventDefault()
+		table.insert(events,event)
+	end,"handler",1,"arrow")
+	assert(target.update(bind,buttonProps(handler).bindTarget))
+	activate(input)
+	activate(input)
+	assert(constructed==2 and #events==2 and events[1]~=events[2])
+	assert(events[1].nativeEvent~=events[2].nativeEvent and events[1].defaultPrevented)
+	assert(target.update(bind,buttonProps(nil).bindTarget))
+	activate(input)
+	assert(constructed==2 and #events==2)
+	dispose()
+	button:Destroy()
+	assert(not activate)
 end)
 host.destroy(root)
 assert(ok,why)

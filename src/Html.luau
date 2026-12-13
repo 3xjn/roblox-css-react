@@ -430,6 +430,38 @@ local booleanAttributes: { [string]: boolean } = {
 	autoFocus = true,
 }
 
+local eventInit = Records.literalShape({
+	"button", "buttons", "detail", "clientX", "clientY", "pointerId", "pointerType",
+	"shiftKey", "ctrlKey", "altKey", "metaKey",
+})
+local syntheticEvent = Records.literalShape({
+	"type", "target", "currentTarget", "relatedTarget",
+	"button", "buttons", "detail", "clientX", "clientY",
+	"pointerId", "pointerType", "isTrusted",
+	"shiftKey", "ctrlKey", "altKey", "metaKey",
+	"defaultPrevented", "preventDefault", "stopPropagation", "stopImmediatePropagation",
+	"nativeEvent",
+})
+
+-- Only the stateless factory is shared. Each mount creates a distinct DOM
+-- boundary, and the reconciler retains it until the target or provider changes.
+local passiveBinders: {[any]: {[string]: Target.Binder}} = setmetatable({}, {__mode="k"}) :: any
+local function passiveBinder(createTarget: any, tag: string?): Target.Binder
+	local binders = passiveBinders[createTarget]
+	if not binders then
+		binders = setmetatable({}, {__mode="v"}) :: any
+		passiveBinders[createTarget] = binders
+	end
+	local previous = if tag then binders[tag] else nil
+	if previous then return previous end
+	local function bind(target: GuiObject, context: any)
+		local boundary = createTarget(target, context, tag)
+		return boundary.release
+	end
+	if tag then binders[tag] = bind end
+	return bind
+end
+
 local function toHostProps(props: Props?, tag: string?, environment: Props?, cache: InlineSnapshots.Cache?): Props
 	local host: Props = {}
 	local attributes: { [string]: string } = {}
@@ -582,7 +614,10 @@ local function toHostProps(props: Props?, tag: string?, environment: Props?, cac
 				end
 				do
 					local domElem = if boundary then boundary.element else Nulls.value
-					local function makeEvt(evtType: string, x: number?, y: number?, pointerType: string?)
+					local function emit(handler: any, evtType: string, x: number?, y: number?, pointerType: string?)
+						-- Read the current listener for each event. Earlier callbacks can
+						-- replace the next listener during the same native input.
+						if Nulls.isNullish(handler) then return end
 						local evt: any = {}
 						evt.type = evtType
 						evt.target = domElem
@@ -607,13 +642,10 @@ local function toHostProps(props: Props?, tag: string?, environment: Props?, cac
 						evt.stopPropagation = Operations.registerNative(function() end, "free", "stopPropagation", 0)
 						evt.stopImmediatePropagation = Operations.registerNative(function() end, "free", "stopImmediatePropagation", 0)
 						if environment and environment.pointerEvent then
-							local native = Operations.construct(environment.pointerEvent, Arrays.adopt({ evtType, Records.adopt({
+							local native = Operations.construct(environment.pointerEvent, Arrays.adopt({ evtType, eventInit({
 								button = evt.button, buttons = evt.buttons, detail = evt.detail, clientX = evt.clientX, clientY = evt.clientY,
 								pointerId = evt.pointerId, pointerType = evt.pointerType, shiftKey = evt.shiftKey, ctrlKey = evt.ctrlKey,
 								altKey = evt.altKey, metaKey = evt.metaKey,
-							}, {
-								"button", "buttons", "detail", "clientX", "clientY", "pointerId", "pointerType",
-								"shiftKey", "ctrlKey", "altKey", "metaKey",
 							}) }, 2))
 							Operations.defineDataProperty(native, "target", domElem, true, true, true)
 							Operations.defineDataProperty(native, "currentTarget", domElem, true, true, true)
@@ -621,14 +653,7 @@ local function toHostProps(props: Props?, tag: string?, environment: Props?, cac
 						else
 							evt.nativeEvent = evt
 						end
-						return Records.adopt(evt, {
-							"type", "target", "currentTarget", "relatedTarget",
-							"button", "buttons", "detail", "clientX", "clientY",
-							"pointerId", "pointerType", "isTrusted",
-							"shiftKey", "ctrlKey", "altKey", "metaKey",
-							"defaultPrevented", "preventDefault", "stopPropagation", "stopImmediatePropagation",
-							"nativeEvent",
-						})
+						callHandler(handler, syntheticEvent(evt))
 					end
 					local enterConnection: RBXScriptConnection? = nil
 					local leaveConnection: RBXScriptConnection? = nil
@@ -642,22 +667,22 @@ local function toHostProps(props: Props?, tag: string?, environment: Props?, cac
 						local move = wanted("onMouseMove") or wanted("onPointerMove")
 						if enter and not enterConnection then
 							enterConnection = target.MouseEnter:Connect(function(x, y)
-								callHandler(eventHandlers.onPointerEnter, makeEvt("pointerenter", x, y))
-								callHandler(eventHandlers.onMouseEnter, makeEvt("mouseenter", x, y))
+								emit(eventHandlers.onPointerEnter, "pointerenter", x, y)
+								emit(eventHandlers.onMouseEnter, "mouseenter", x, y)
 							end)
 						elseif not enter and enterConnection then enterConnection:Disconnect(); enterConnection = nil end
 						if leave and not leaveConnection then
 							leaveConnection = target.MouseLeave:Connect(function(x, y)
-								callHandler(eventHandlers.onPointerLeave, makeEvt("pointerleave", x, y))
-								callHandler(eventHandlers.onMouseLeave, makeEvt("mouseleave", x, y))
+								emit(eventHandlers.onPointerLeave, "pointerleave", x, y)
+								emit(eventHandlers.onMouseLeave, "mouseleave", x, y)
 							end)
 						elseif not leave and leaveConnection then leaveConnection:Disconnect(); leaveConnection = nil end
 						if move and not moveConnection then
 							moveConnection = target.InputChanged:Connect(function(input: InputObject)
 								if input.UserInputType == Enum.UserInputType.MouseMovement then
 									local pos = input.Position
-									callHandler(eventHandlers.onPointerMove, makeEvt("pointermove", pos.X, pos.Y))
-									callHandler(eventHandlers.onMouseMove, makeEvt("mousemove", pos.X, pos.Y))
+									emit(eventHandlers.onPointerMove, "pointermove", pos.X, pos.Y)
+									emit(eventHandlers.onMouseMove, "mousemove", pos.X, pos.Y)
 								end
 							end)
 						elseif not move and moveConnection then moveConnection:Disconnect(); moveConnection = nil end
@@ -674,11 +699,11 @@ local function toHostProps(props: Props?, tag: string?, environment: Props?, cac
 							local pos = input.Position
 							local pointerType = if input.UserInputType == Enum.UserInputType.Touch then "touch" else "mouse"
 							if wanted("onPointerDown") and not (boundary and DomElements.beginPointer(boundary.element, input)) then
-								callHandler(eventHandlers.onPointerDown, makeEvt("pointerdown", pos.X, pos.Y, pointerType))
+								emit(eventHandlers.onPointerDown, "pointerdown", pos.X, pos.Y, pointerType)
 							end
-							callHandler(eventHandlers.onMouseDown, makeEvt("mousedown", pos.X, pos.Y))
+							emit(eventHandlers.onMouseDown, "mousedown", pos.X, pos.Y)
 							if not target:IsA("GuiButton") then
-								callHandler(eventHandlers.onClick, makeEvt("click", pos.X, pos.Y))
+								emit(eventHandlers.onClick, "click", pos.X, pos.Y)
 							end
 						end
 					end))
@@ -686,8 +711,8 @@ local function toHostProps(props: Props?, tag: string?, environment: Props?, cac
 						if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 							local pos = input.Position
 							local pointerType = if input.UserInputType == Enum.UserInputType.Touch then "touch" else "mouse"
-							callHandler(eventHandlers.onPointerUp, makeEvt("pointerup", pos.X, pos.Y, pointerType))
-							callHandler(eventHandlers.onMouseUp, makeEvt("mouseup", pos.X, pos.Y))
+							emit(eventHandlers.onPointerUp, "pointerup", pos.X, pos.Y, pointerType)
+							emit(eventHandlers.onMouseUp, "mouseup", pos.X, pos.Y)
 						end
 					end))
 					if target:IsA("GuiButton") and (tag == "button" or tag == "a") and not previousBind and environment and environment.bindSourceButton then
@@ -702,18 +727,18 @@ local function toHostProps(props: Props?, tag: string?, environment: Props?, cac
 								end
 								if state.focused ~= wasFocused then
 									wasFocused = state.focused
-									callHandler(if wasFocused then eventHandlers.onFocus else eventHandlers.onBlur, makeEvt(if wasFocused then "focus" else "blur"))
+									emit(if wasFocused then eventHandlers.onFocus else eventHandlers.onBlur, if wasFocused then "focus" else "blur")
 								end
 							end,
 							onActivated = function(input: InputObject)
 								local pos = input.Position or Vector3.zero
-								callHandler(eventHandlers.onClick, makeEvt("click", pos.X, pos.Y))
+								emit(eventHandlers.onClick, "click", pos.X, pos.Y)
 							end,
 						})
 					elseif target:IsA("GuiButton") then
 						table.insert(connections, target.Activated:Connect(function(input: InputObject)
 							local pos = input.Position
-							callHandler(eventHandlers.onClick, makeEvt("click", pos.X, pos.Y))
+							emit(eventHandlers.onClick, "click", pos.X, pos.Y)
 						end))
 					end
 					if textInput and target:IsA("TextBox") and not previousBind and environment and environment.bindSourceTextInput then
@@ -727,13 +752,13 @@ local function toHostProps(props: Props?, tag: string?, environment: Props?, cac
 								end
 								if state.focused ~= wasFocused then
 									wasFocused = state.focused
-									callHandler(if wasFocused then eventHandlers.onFocus else eventHandlers.onBlur, makeEvt(if wasFocused then "focus" else "blur"))
+									emit(if wasFocused then eventHandlers.onFocus else eventHandlers.onBlur, if wasFocused then "focus" else "blur")
 								end
 							end,
 							onTextChanged = function(value: string)
 								if controlledValue ~= nil and tostring(controlledValue) == value then return end
-								callHandler(eventHandlers.onInput, makeEvt("input"))
-								callHandler(eventHandlers.onChange, makeEvt("change"))
+								emit(eventHandlers.onInput, "input")
+								emit(eventHandlers.onChange, "change")
 							end,
 						})
 					end
@@ -802,11 +827,7 @@ local function toHostProps(props: Props?, tag: string?, environment: Props?, cac
 		Target.registerUpdate(host.bindTarget, descriptor)
 	elseif environment and environment.sourceElements and environment.createTarget and not host.bindTarget then
 		-- A passive ancestor or sibling can still be reached by DOM traversal.
-		local createTarget = environment.createTarget
-		host.bindTarget = function(target: GuiObject, context: any)
-			local boundary = createTarget(target, context, tag)
-			return boundary.release
-		end
+		host.bindTarget = passiveBinder(environment.createTarget, tag)
 	end
 	return host
 end
