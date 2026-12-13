@@ -110,11 +110,11 @@ local function sourceElement(react: any, value: any): any
 	end
 	return value
 end
-local function stateTuple(callback: any, _receiver: any, arguments: any): any
-	local state, dispatch = callback(table.unpack(arguments, 1, Arrays.length(arguments)))
+local function stateTuple(callback: any, _receiver: any, ...: any): (any, any)
+	local state, dispatch = callback(...)
 	assert(type(dispatch) == "function", "Native React state hook must return its dispatch function")
 	Operations.registerNative(dispatch, "free")
-	return Arrays.adopt({ state, dispatch }, 2)
+	return state, dispatch
 end
 local function sourceRest(props: Html.Props, excluded: { string }): Html.Props
 	local snapshot = Html.rest(props, excluded)
@@ -536,7 +536,7 @@ function SourceRuntime.create(react: React, options: Options?)
 				return invoke(...)
 			end
 			sourceReact[name] = hook
-			table.insert(namespaceReleases, Operations.registerCall(hook, stateTuple))
+			table.insert(namespaceReleases, Operations.registerPair(hook, stateTuple))
 		end
 	end
 	sourceReact.useRef = function(...: any): any

@@ -53,6 +53,7 @@ export type NativeObject = {
 }
 local nativeObjects: { [any]: NativeObject } = setmetatable({}, { __mode = "k" }) :: any
 local nativeCalls: { [any]: (any, any, any) -> any } = setmetatable({}, { __mode = "k" }) :: any
+local pairCalls: { [any]: (any, any, ...any) -> (any, any) } = setmetatable({}, { __mode = "k" }) :: any
 type ConstructorLease = { invoke: (any, any, any) -> any, leases: number, supportsNewTarget: boolean }
 local nativeConstructors: { [any]: ConstructorLease } = setmetatable({}, { __mode = "kv" }) :: any
 local classToken, frameToken = {}, {}
@@ -181,6 +182,22 @@ function Operations.registerCall(callback: any, invoke: (any, any, any) -> any):
 	assert(type(callback) == "function" and not nativeCalls[callback], "Native source-call adapter is already owned or invalid")
 	nativeCalls[callback] = invoke
 	return function() if nativeCalls[callback] == invoke then nativeCalls[callback] = nil end end
+end
+-- Only providers that normally return a fresh ordinary two-element array
+-- can opt into consuming its two slots directly at a destructuring site.
+function Operations.registerPair(callback: any, invoke: (any, any, ...any) -> (any, any)): () -> ()
+	local release = Operations.registerCall(callback, function(fn, receiver, args)
+		local first, second = invoke(fn, receiver, table.unpack(args, 1, Arrays.length(args)))
+		return Arrays.adopt({ first, second }, 2)
+	end)
+	pairCalls[callback] = invoke
+	local active = true
+	return function()
+		if not active then return end
+		active = false
+		pairCalls[callback] = nil
+		release()
+	end
 end
 function Operations.registerConstructor(callback: any, invoke: (any, any, any) -> any, supportsNewTarget: boolean?): () -> ()
 	assert(isObject(callback) and kind(callback) == "function" and not sourceFunctions[callback], "Native constructor registration requires an explicit native callable")
@@ -1127,6 +1144,15 @@ function Operations.unpackFixed(value: any, count: number): ...any
 	for i = 1, count do result[i] = Operations.next(cursor) end
 	Operations.close(cursor)
 	return table.unpack(result, 1, count)
+end
+function Operations.callPair(callback: any, receiver: any, count: number, ...: any): (any, any)
+	local invoke = pairCalls[callback]
+	if invoke and select("#", ...) == count and not nativeObjects[callback] then
+		return invoke(callback, receiver, ...)
+	end
+	local result = Operations.callSlots(callback, receiver, count, ...)
+	local a, b = Operations.unpackFixed(result, 2)
+	return a, b
 end
 function Operations.iteratorRest(cursor: any): any
 	local result = Arrays.adopt({}, 0)

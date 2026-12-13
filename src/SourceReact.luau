@@ -490,14 +490,15 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
  for _,name in {'useState','useReducer'} do
   local hook=react[name]
   if type(hook)=='function' then source[name]=function(...: any): ...any
-   local args=packet(...)
-   if name=='useState' then
-    if type(args[1])=='function' then Arrays.set(args,0,gateway(args[1])) end
+   local value,nativeDispatch
+   if name=='useState' and type((...))~='function' then
+    value,nativeDispatch=(hook :: any)(...)
    else
+    local args=packet(...)
     Arrays.set(args,0,gateway(args[1]))
-    if type(args[3])=='function' then Arrays.set(args,2,gateway(args[3])) end
+    if name=='useReducer' and type(args[3])=='function' then Arrays.set(args,2,gateway(args[3])) end
+    value,nativeDispatch=(hook :: any)(table.unpack(args,1,Arrays.length(args)))
    end
-   local value,nativeDispatch=(hook :: any)(table.unpack(args,1,Arrays.length(args)))
    local dispatch=dispatches[nativeDispatch]
    if not dispatch then
     dispatch=gateway(nativeDispatch,function(actions: any): any
