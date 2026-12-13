@@ -517,6 +517,19 @@ function Operations.get(receiver: any, key: any): any
 	end
 	return nil
 end
+-- Generated only for inert arguments. A live namespace lease proves that
+-- the raw field is an own property. Adapters still own result conversion.
+function Operations.callField(receiver: any, key: string, count: number, ...: any): any
+	local schema = nativeObjects[receiver]
+	if schema and rawget(schema, "get") == frozenField then
+		local callback = rawget(receiver, key)
+		if type(callback) == "function" and not nativeCalls[callback] and not nativeObjects[callback]
+			and not sourceFunctions[callback] and select("#", ...) == count then
+			return (Functions.invokeSlots(callback, receiver, ...))
+		end
+	end
+	return Operations.callSlots(Operations.get(receiver, key), receiver, count, ...)
+end
 function Operations.string(value: any): string
 	if type(value) == "string" then return value end
 	if type(value) == "number" then return NumberStrings.toString(value) end

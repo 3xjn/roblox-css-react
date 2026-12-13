@@ -29,6 +29,22 @@ do
 	frame:Destroy()
 end
 do
+	local function run(...) return select("#", ...), "ignored" end
+	local namespace = table.freeze(records.adopt({run=run}, {"run"}))
+	local release = ops.registerNamespace(namespace, "test")
+	assert(ops.callField(namespace, "run", 2, false, nil) == 2)
+	assert(select("#", ops.callField(namespace, "run", 0)) == 1)
+	local clear = ops.registerCall(run, function() return 45 end)
+	assert(ops.callField(namespace, "run", 0) == 45)
+	clear()
+	release()
+	local host = records.adopt({n=17}, {"n"})
+	local method = ops.registerNative(function(self) return self.n end, "method")
+	ops.define(host, "read", method)
+	assert(ops.callField(host, "read", 0) == 17)
+	assert(not pcall(ops.callField, nil, "read", 0))
+end
+do
 	local namespace = table.freeze(records.adopt({flag=false, count=3}, {"flag","count","toString"}))
 	local release = ops.registerNamespace(namespace, "test")
 	local releaseAgain = ops.registerNamespace(namespace, "test")
