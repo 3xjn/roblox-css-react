@@ -81,6 +81,7 @@ export interface Provider {
  readonly arraySpread:(target:unknown,value:unknown)=>void;
  readonly object:(prototype?:unknown)=>unknown;
  readonly literalShape:(keys:readonly string[])=>(this:void,record:object)=>unknown;
+ readonly computedShape:(count:number)=>(this:void,slots:readonly unknown[])=>unknown;
  readonly setPrototype:(value:unknown,prototype:unknown)=>unknown;
  readonly spreadObject:(target:unknown,value:unknown)=>void;
  readonly requireObject:(value:unknown)=>void;
@@ -159,6 +160,7 @@ export declare const callSpread:Provider['callSpread'];
 export declare const arraySpread:Provider['arraySpread'];
 export declare const object:Provider['object'];
 export declare const literalShape:Provider['literalShape'];
+export declare const computedShape:Provider['computedShape'];
 export declare const setPrototype:Provider['setPrototype'];
 export declare const spreadObject:Provider['spreadObject'];
 export declare const requireObject:Provider['requireObject'];

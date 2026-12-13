@@ -691,6 +691,38 @@ function Operations.remove(receiver: any, key: any): boolean
 end
 Operations["delete"] = Operations.remove
 Operations.literalShape = Records.literalShape
+-- The compiler emits alternating property keys and values in evaluation
+-- order. Cache one ordered shape per site, never the values. A duplicate
+-- or symbol must use DefineProperty semantics, including own undefined.
+function Operations.computedShape(count: number): (any) -> any
+	local previous: {string}? = nil
+	local make: any = nil
+	return function(slots: any): any
+		local keys = previous
+		if keys then
+			for i = 1, count do
+				if keys[i] ~= slots[2*i-1] then keys = nil; break end
+			end
+		end
+		if not keys then
+			local nextKeys, seen = table.create(count), {}
+			for i = 1, count do
+				local key = slots[2*i-1]
+				if type(key) ~= "string" or #key > 128 or seen[key] then
+					local result = Operations.object()
+					for j = 1, count do Operations.define(result,slots[2*j-1],slots[2*j]) end
+					return result
+				end
+				seen[key],nextKeys[i] = true,key
+			end
+			make = Records.literalShape(nextKeys)
+			previous,keys = nextKeys,nextKeys
+		end
+		local record = {}
+		for i = 1, count do record[(keys :: {string})[i]] = slots[2*i] end
+		return make(record)
+	end
+end
 function Operations.object(parent: any?): any
 	local value = Records.adopt({}, {})
 	if parent ~= nil then Operations.setPrototype(value, parent) end

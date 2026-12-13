@@ -6,6 +6,23 @@ local records = require(runtime.Records)
 local arrays = require(runtime.Arrays)
 local props = ops.object()
 do
+	local build=ops.computedShape(3)
+	local first=build({"x",1,"y",2,"z",3})
+	ops.remove(first,"x")
+	ops.set(first,"other",4)
+	local nextValue=build({"x",5,"y",false,"z",nil})
+	assert(nextValue.x==5 and nextValue.y==false and records.hasOwn(nextValue,"z"))
+	assert(table.concat(ops.keys(nextValue),",")=="x,y,z")
+	local flipped=build({"y",1,"x",2,"z",3})
+	assert(table.concat(ops.keys(flipped),",")=="y,x,z")
+	local collision=build({"y",1,"x",false,"y",nil})
+	assert(records.hasOwn(collision,"y") and collision.y==nil and #ops.keys(collision)==2)
+	local symbol=require(runtime.SourceSymbols).Symbol.iterator
+	local special=build({"x",1,symbol,2,"__proto__",3})
+	assert(ops.get(special,symbol)==2 and ops.get(special,"__proto__")==3)
+	assert(build({"y",10,"x",11,"z",12}).x==11 and flipped.x==2)
+end
+do
 	local obj = ops.object()
 	ops.define(obj,"first",nil)
 	ops.define(obj,"second",2)
