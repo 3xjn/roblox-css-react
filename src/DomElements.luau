@@ -528,7 +528,9 @@ for _, name in { "offsetTop", "offsetLeft", "offsetWidth", "offsetHeight", "clie
    return if name == "scrollTop" then target.CanvasPosition.Y else target.CanvasPosition.X
   end
   local horizontal = name == "offsetWidth" or name == "clientWidth" or name == "scrollWidth"
-  local size = if horizontal then target.AbsoluteSize.X else target.AbsoluteSize.Y
+  local box = assert(current.context).getLayoutBox()
+  local size = if box then (if horizontal then box.width else box.height)
+   else (if horizontal then target.AbsoluteSize.X else target.AbsoluteSize.Y)
   if name == "clientWidth" then return math.max(0, size - border(current, "left") - border(current, "right")) end
   if name == "clientHeight" then return math.max(0, size - border(current, "top") - border(current, "bottom")) end
   if (name == "scrollWidth" or name == "scrollHeight") and target:IsA("ScrollingFrame") then
@@ -562,8 +564,16 @@ method("element", "getBoundingClientRect", 0, function(self: any): any
 	if not current then return SourceDOMRect.DOMRect.new(0, 0, 0, 0) end
 	ensureLayout(current)
 	local target = assert(current.target)
-	local box = assert(assert(current.context).getLayoutBox(), "CSS target has no committed layout box")
-	return SourceDOMRect.DOMRect.new(target.AbsolutePosition.X, target.AbsolutePosition.Y, box.width, box.height)
+	assert(assert(current.context).getLayoutBox(), "CSS target has no committed layout box")
+	-- Client rects follow the displayed border box, including live UIScale
+	-- transforms. Layout metrics and ResizeObserver keep the unscaled box.
+	local position, size = target.AbsolutePosition, target.AbsoluteSize
+	local angle = target.AbsoluteRotation % 180
+	if angle == 0 then return SourceDOMRect.DOMRect.new(position.X, position.Y, size.X, size.Y) end
+	local radians = math.rad(angle)
+	local c, s = if angle == 90 then 0 else math.abs(math.cos(radians)), math.sin(radians)
+	local width, height = c * size.X + s * size.Y, s * size.X + c * size.Y
+	return SourceDOMRect.DOMRect.new(position.X + (size.X-width)/2, position.Y + (size.Y-height)/2, width, height)
 end)
 method("element", "getAttribute", 1, function(self: any, name: any): any
 	local value = attributes(self)[string.lower(Operations.string(name))]
