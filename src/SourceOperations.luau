@@ -1973,6 +1973,16 @@ for name in next, callbackMethods do
 		end)
 	end)
 end
+-- Method lookup has already run. A replaced method may store the arrow,
+-- invoke it with arbitrary arguments, or change its captures between calls.
+function Operations.callIndexedTest(fn: any, receiver: any, body: any, other: any, equal: boolean): any
+	if (fn == arrayFields.some or fn == arrayFields.every) and not nativeCalls[fn] and not nativeObjects[fn]
+		and Arrays.owns(receiver) and Arrays.owns(other) and not nativeObjects[receiver] and not nativeObjects[other] then
+		local result = Arrays.indexedTest(receiver,other,equal,fn == arrayFields.every)
+		if result ~= nil then return result end
+	end
+	return Operations.callSlots(fn,receiver,1,Operations.functionSlots(body,"",2,"arrow"))
+end
 for _, name in { "reduce", "reduceRight" } do
 	local implementation = (Arrays :: any)[name]
 	method(arrayFields, name, 1, function(receiver: any, callback: any, ...: any): any

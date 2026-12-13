@@ -335,6 +335,18 @@ end
 function Arrays.forEach(value: any, callback: any)
 	visit(value, callback, "each")
 end
+-- Only an ordinary numeric read can be elided. A missing right-hand
+-- slot requires prototype lookup, so abandon the side-effect-free prefix.
+function Arrays.indexedTest(left: any, right: any, equal: boolean, every: boolean): boolean?
+	local a,b = state(left),state(right)
+	for i=1,a.length do
+		if not a.present[i] then continue end
+		if not b.present[i] then return nil end
+		local match = rawequal(rawget(left,i),rawget(right,i)) == equal
+		if match ~= every then return match end
+	end
+	return every
+end
 function Arrays.some(value: any, callback: any): boolean
 	return visit(value, callback, "some")
 end

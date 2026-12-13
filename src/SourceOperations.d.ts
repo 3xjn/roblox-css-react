@@ -54,6 +54,7 @@ export interface Provider {
  readonly flowCall:(flow:unknown,fn:unknown,count:number,...args:unknown[])=>unknown;
  readonly contextValue:(receiver:unknown,fn:unknown,context:unknown,token:unknown)=>unknown;
  readonly callWithArray:(callback:unknown,receiver:unknown,first:unknown,values:readonly unknown[],count:number)=>unknown;
+ readonly callIndexedTest:(fn:unknown,receiver:unknown,body:(this:void,receiver:unknown,newTarget:unknown,...args:unknown[])=>unknown,other:unknown,equal:boolean)=>unknown;
  readonly callWithClosure:(callback:unknown,receiver:unknown,body:(this:void,receiver:unknown,newTarget:unknown,...args:unknown[])=>unknown,values:readonly unknown[],count:number,length:number,guard?:'always'|'null')=>unknown;
  readonly functionSlots:(callback:(this:void,receiver:unknown,newTarget:unknown,...args:unknown[])=>unknown,name:string,length:number,kind:'ordinary'|'arrow'|'method')=>unknown;
  readonly recordBuilder:(provider:Provider,body:(this:void,trace:Provider,receiver:unknown,target:unknown,a:unknown,b:unknown)=>unknown)=>(this:void,receiver:unknown,target:unknown,...args:unknown[])=>unknown;
@@ -153,6 +154,7 @@ export declare const scalarInputs:Provider['scalarInputs'];
 export declare const callField:Provider['callField'];
 export declare const callSlots:Provider['callSlots'];
 export declare const callWithArray:Provider['callWithArray'];
+export declare const callIndexedTest:Provider['callIndexedTest'];
 export declare const callWithClosure:Provider['callWithClosure'];
 export declare const functionSlots:Provider['functionSlots'];
 export declare const linkContext:Provider['linkContext'];

@@ -9,6 +9,46 @@ assert(not ops.scalarInputs(0, nil, {}) and not ops.scalarInputs("1"))
 assert(not ops.scalarInputs(require(runtime.Nulls).value))
 local props = ops.object()
 do
+	local token = {}
+	local a = arrays.adopt({[1]=false,[3]=token,[4]=0},5,{0,2,3,4})
+	local b = arrays.adopt({false,true,token,-0.0},5)
+	local some,every = ops.get(a,"some"),ops.get(a,"every")
+	local calls = 0
+	local function different(_,_,item,index)
+		calls += 1
+		return not ops.strictEqual(item,ops.get(b,index))
+	end
+	local function same(_,_,item,index)
+		return not different(nil,nil,item,index)
+	end
+	assert(not ops.callIndexedTest(some,a,different,b,false))
+	assert(ops.callIndexedTest(every,a,same,b,true) and calls==0)
+	arrays.set(b,2,{})
+	assert(ops.callIndexedTest(some,a,different,b,false) and not ops.callIndexedTest(every,a,same,b,true))
+	arrays.set(b,2,token)
+	arrays.set(a,3,0/0); arrays.set(b,3,0/0)
+	assert(ops.callIndexedTest(some,a,different,b,false) and calls==0)
+	arrays.set(a,3,1); arrays.set(b,3,1)
+	arrays.remove(b,4)
+	assert(not ops.callIndexedTest(some,a,different,b,false) and calls==4)
+	local saved
+	local release=ops.registerCall(some,function(_,receiver,args)
+		assert(receiver==a and arrays.length(args)==1)
+		saved=args[1]
+		return "redirect"
+	end)
+	assert(ops.callIndexedTest(some,a,different,b,false)=="redirect")
+	release()
+	assert(ops.get(saved,"length")==2 and not ops.callSlots(saved,nil,2,false,0))
+	b=arrays.adopt({true},1)
+	assert(ops.callSlots(saved,nil,2,false,0),"escaped predicate lost live capture")
+	local getter=ops.object()
+	local reads=0
+	ops.defineAccessor(getter,"0",ops.functionSlots(function() reads+=1;return true end,"",0,"method"),nil,true,true)
+	b=getter
+	assert(ops.callIndexedTest(some,a,different,b,false) and reads==1)
+end
+do
 	local React = require(runtime.SourceReact)
 	local bridge = React.create({},function(tag,config) return {type=tag,props=config} end,function(e) return e end)
 	local source = bridge.react
