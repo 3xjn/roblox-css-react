@@ -543,6 +543,21 @@ function Operations.number(value: any): number
 	assert(kind(primitive) ~= "symbol", "TypeError: cannot convert a Symbol to a number")
 	return Values.Number(primitive)
 end
+-- The compiler only calls this after scalarInputs succeeds. Each expression
+-- has a fixed dependency list, so omitted trailing values always mean undefined.
+function Operations.scalarField(compute: any): any
+	local initialized = false
+	local a: any, b: any, c: any, d: any, result: any
+	return function(x: any, y: any, z: any, w: any): any
+		if not initialized or not Objects.is(a, x) or not Objects.is(b, y)
+			or not Objects.is(c, z) or not Objects.is(d, w) then
+			local nextResult = compute(x, y, z, w)
+			a, b, c, d, result = x, y, z, w, nextResult
+			initialized = true
+		end
+		return result
+	end
+end
 -- The compiler may reorder or omit pure scalar expressions only when
 -- neither coercion nor nullish handling can invoke the source object ABI.
 function Operations.scalarInputs(...: any): boolean

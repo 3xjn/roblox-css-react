@@ -719,6 +719,20 @@ do
 	assert(not ops.isPlain(input))
 end
 local evaluations, fallback = 0, 0
+do
+	local calls = 0
+	local field = ops.scalarField(function(a,b,c,d)
+		calls += 1
+		if d then error("field failed") end
+		return if a then 1/a else b
+	end)
+	assert(field() == nil and field() == nil and calls == 1)
+	assert(field(nil,false) == false and calls == 2)
+	assert(field(0,false) == math.huge and field(-0.0,false) == -math.huge and calls == 4)
+	assert(field(nil,false,0/0) == false and field(nil,false,0/0) == false and calls == 5)
+	assert(not pcall(field,nil,false,0/0,true))
+	assert(field(nil,false,0/0) == false and calls == 6)
+end
 local projection = ops.functionValue(function(_, args)
 	fallback += 1
 	return ops.binary("/", 1, args[1])
