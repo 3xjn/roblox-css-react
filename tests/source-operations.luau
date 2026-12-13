@@ -7,6 +7,23 @@ local arrays = require(runtime.Arrays)
 local props = ops.object()
 do
 	local html = require(runtime.Html)
+	local fake = {createElement = function(tag, config) return {type=tag, props=config} end}
+	local create = html.create(fake, nil, {sourceElements=true})
+	local config = {key="test", className="first", ["aria-checked"]=false, children="text"}
+	local element = create("div",config)
+	config.className = "changed"
+	config.children = nil
+	local info = html.sourceInfo(element)
+	assert(info == html.sourceInfo(element) and info.key == "test")
+	assert(records.owns(info.props) and not records.hasOwn(info.props,"key"))
+	assert(info.props.className == "first" and info.props.children == "text")
+	assert(info.props["aria-checked"] == false and not records.owns(config))
+	local clone = html.cloneElement(fake,create,element,{className="second"})
+	assert(html.sourceInfo(clone).props.className == "second" and info.props.className == "first")
+	assert(html.sourceInfo(create("div",{}, "child")).props.children == "child")
+end
+do
+	local html = require(runtime.Html)
 	local host = html.toHostProps({
 		["aria-checked"] = false, ["data-state"] = false, ["aria-expanded"] = true,
 		["data-hidden"] = require(runtime.Nulls).value, disabled = false, checked = true,

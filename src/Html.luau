@@ -874,7 +874,20 @@ function Html.create(react: React, components: { [string]: any }?, environment: 
 			end
 		end
 		local info: any = nil
-		if environment and environment.sourceElements then
+		if environment and environment.sourceElements and props and getmetatable(props) == nil
+			and select("#", ...) == 0 and not Records.owns(props) then
+			-- Native component configs contain only own string data. Snapshot
+			-- values now, retaining the same reserved key/ref split as below.
+			-- Defer constructing the reflection ledger until a caller reads it.
+			local snapshot = table.clone(props)
+			props = snapshot
+			info = {
+				tag = tag,
+				snapshot = snapshot,
+				key = if snapshot.key == nil then Nulls.value else snapshot.key,
+				ref = if Nulls.isNullish(snapshot.ref) then Nulls.value else snapshot.ref,
+			}
+		elseif environment and environment.sourceElements then
 			local copied = sourceCopy(props)
 			local count = select("#", ...)
 			if count == 1 then
@@ -894,6 +907,7 @@ function Html.create(react: React, components: { [string]: any }?, environment: 
 		end
 		local hostProps = Html.toHostProps(props, tag, environment)
 		if info then
+			if info.snapshot then info.snapshot.key, info.snapshot.ref = nil, nil end
 			SourceElements.attach(hostProps, info)
 		end
 		return hostElement(tag, hostProps, ...)
