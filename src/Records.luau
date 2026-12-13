@@ -185,6 +185,39 @@ function Records.writeConfig(record: any, target: any, except: string)
 		if type(key) == "string" and key ~= except then target[key] = rawget(record, key) end
 	end
 end
+-- A host element needs two independent snapshots: ordered source props
+-- and an ephemeral native dictionary. Copy only ledger-owned data. Share
+-- the original order until a filtered property forces a separate layout.
+function Records.snapshotConfig(record: any, skip: {[string]: boolean}): (any, any)
+	local input = ledger(record)
+	local values: any = {}
+	local filtered: Ledger? = nil
+	for i, entry in input.order do
+		local key = entry.key
+		if type(key) == "string" and not skip[key] then
+			values[key] = rawget(record, key)
+			if filtered then
+				filtered.present[key] = entry
+				table.insert(filtered.order, entry)
+			end
+		elseif not filtered then
+			local order, present = table.create(i - 1), {}
+			for j = 1, i - 1 do
+				local previous = input.order[j]
+				order[j], present[previous.key] = previous, previous
+			end
+			filtered = {order = order, present = present}
+		end
+	end
+	if filtered then
+		metadata[values] = filtered
+	else
+		input.shared = true
+		metadata[values] = {order = input.order, present = input.present, shared = true}
+	end
+	local native = table.clone(values)
+	return setmetatable(values, recordMetatable), native
+end
 -- Include explicit undefined and insertion order in a render dependency.
 -- The caller establishes ordinary records and supplies the value comparison.
 function Records.sameData(record: any, saved: any, same: (any, any) -> boolean): boolean

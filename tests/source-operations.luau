@@ -9,6 +9,42 @@ assert(not ops.scalarInputs(0, nil, {}) and not ops.scalarInputs("1"))
 assert(not ops.scalarInputs(require(runtime.Nulls).value))
 local props = ops.object()
 do
+	local React = require(runtime.SourceReact)
+	local bridge = React.create({},function(tag,config) return {type=tag,props=config} end,function(e) return e end)
+	local source = bridge.react
+	local symbol = require(runtime.SourceSymbols).Symbol("private")
+	local function snapshot(input)
+		local element = source.createElement("div", input)
+		return React.info(element).props, element.props
+	end
+	local input = records.adopt({id="one",hidden=false},{"id","missing","hidden"})
+	rawset(input,"unowned","ignore")
+	local view,native = snapshot(input)
+	assert(view~=input and native~=view and native.hidden==false and not native.unowned and not view.unowned)
+	ops.remove(input,"id")
+	ops.define(view,"extra",true)
+	native.hidden=true
+	assert(view.id=="one" and view.hidden==false and not records.hasOwn(input,"extra"))
+	assert(table.concat(records.ownKeys(view),",")=="id,missing,hidden,extra")
+	ops.define(input,"key",123)
+	ops.define(input,"ref",require(runtime.Nulls).value)
+	ops.define(input,symbol,"omit")
+	ops.define(input,"__source","dev")
+	ops.define(input,"__self","dev")
+	ops.define(input,"tail","end")
+	view,native=snapshot(input)
+	assert(table.concat(records.ownKeys(view),",")=="missing,hidden,ref,tail")
+	assert(native.key=="123" and native.ref==nil and native.tail=="end" and native[symbol]==nil)
+	assert(not native.__source and not native.__self and not records.hasOwn(view,symbol))
+	local reads=0
+	ops.defineAccessor(input,"getter",ops.functionSlots(function() reads+=1 return reads end,"",0,"method"),nil,true,true)
+	view,native=snapshot(input)
+	assert(view.getter==1 and native.getter==1 and reads==1)
+	local override=source.createElement("div",records.adopt({children="before"},{"children"}),"after")
+	assert(override.props.children=="after" and React.info(override).props.children=="after")
+	bridge.destroy()
+end
+do
 	local make = ops.literalShape({"pending", "value"})
 	local record, sibling = make({pending=false}), make({})
 	assert(ops.forwardField(record,"value","pending") == false and record.value == false)

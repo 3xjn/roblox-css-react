@@ -38,6 +38,7 @@ end
 function Bridge.info(element: any): any return info(element,infoToken) end
 local elementRecord=Records.literalShape({'$$typeof','type','key','ref','props'})
 local skipRef=table.freeze({ref=true})
+local reservedConfig: {[string]: boolean}=table.freeze({key=true,__self=true,__source=true})
 local function nativeProps(value: any): any
  if Records.owns(value) then return value end
  local exact=info(value,propsToken)
@@ -337,10 +338,12 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
   if state and state.kind=='memo' then return takesNativeRef(Operations.get(state.fields,'type')) end
   return state and state.kind=='forwardRef' or type(tag)~='function' or not Functions.isSource(tag)
  end
- local function make(tag: any,props: any,key: any): any
+ local function make(tag: any,props: any,key: any,snapshot: Html.Props?): any
   assert(not closed,'Source React runtime is destroyed')
-  local config: Html.Props={}
-  if Operations.isPlain(props) then
+  local config: Html.Props=snapshot or {}
+  if snapshot then
+   config.ref=nil
+  elseif Operations.isPlain(props) then
    -- The native config is an ephemeral dictionary. Keep the ordered source
    -- props for reflection, including explicit undefined and symbol keys.
    Records.writeConfig(props,config,'ref')
@@ -386,8 +389,12 @@ function Bridge.create(react: any, host: any, qualifyElement: any, development: 
  local function createElement(tag: any,config: any?,...: any): any
   assert(not closed,'Source React runtime is destroyed')
   local key=sourceKey(config,nil)
-  local props=sourceCopy(config,{key=true,__self=true,__source=true})
   local count=select('#',...)
+  if count==0 and type(tag)=='string' and Operations.isPlain(config) then
+   local props,native=Records.snapshotConfig(config,reservedConfig)
+   return make(tag,props,key,native)
+  end
+  local props=sourceCopy(config,reservedConfig)
   if count==1 then Operations.define(props,'children',(...)) elseif count>1 then Operations.define(props,'children',packet(...)) end
   if type(tag)=='function' and Functions.isSource(tag) or info(tag,objectToken) then
    local defaults=Operations.get(tag,'defaultProps')
